@@ -121,6 +121,7 @@ func TestGeneratedBridgeCommands(t *testing.T) {
 		{"workspaces", "list-workspaces"}, {"agents", "list-agents"},
 		{"wait", "get-agent-snapshot"}, {"send", "send-message"},
 		{"activity", "get-agent-activity"}, {"observation", "observe-agent"},
+		{"create", "create-agent"}, {"delete", "delete-agent"},
 	} {
 		output, err := run(append(command, "--help")...)
 		if err != nil || !strings.Contains(output, command[1]) {
@@ -202,8 +203,8 @@ func TestSpecFiltersAssetsAndServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	paths := doc["paths"].(map[string]any)
-	if len(paths) != 8 {
-		t.Fatalf("expected 8 business paths, got %d", len(paths))
+	if len(paths) != 9 {
+		t.Fatalf("expected 9 business paths, got %d", len(paths))
 	}
 	if _, exists := doc["servers"]; exists {
 		t.Fatal("upstream servers retained")

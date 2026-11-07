@@ -223,8 +223,20 @@ func businessRoute(r *http.Request) (host, op string, all bool, err error) {
 		if len(p) == 4 {
 			return
 		}
+		if len(p) == 5 && p[4] == "agents" {
+			if r.Method != "POST" {
+				err = fmt.Errorf("unsupported Bridge business route")
+				return
+			}
+			op = "create"
+			return
+		}
 		if len(p) < 6 || p[4] != "agents" {
 			err = fmt.Errorf("unsupported Bridge business route")
+			return
+		}
+		if len(p) == 6 && r.Method == "DELETE" {
+			op = "delete"
 			return
 		}
 		op = "wait"
@@ -292,7 +304,7 @@ func (t *encryptedTransport) one(r *http.Request, host, op string) (*http.Respon
 	if !ok {
 		return nil, fmt.Errorf("Bridge host has no verified E2EE pin")
 	}
-	if r.Method != "GET" && r.Method != "POST" {
+	if r.Method != "GET" && r.Method != "POST" && r.Method != "DELETE" {
 		return nil, fmt.Errorf("unsupported E2EE method")
 	}
 	var body []byte
@@ -505,7 +517,11 @@ func validateResponseIdentity(body []byte, r *http.Request, host string) error {
 		return nil
 	}
 	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
-	if len(parts) >= 6 {
+	if len(parts) == 5 && parts[4] == "agents" {
+		if v.Data.Host != host || v.Data.AgentID == "" {
+			return errEncryptedResponse
+		}
+	} else if len(parts) >= 6 {
 		if v.Data.Host != host || v.Data.AgentID != parts[5] {
 			return errEncryptedResponse
 		}

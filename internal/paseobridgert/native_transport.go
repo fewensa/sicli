@@ -32,10 +32,13 @@ func nativeSuccess(r *http.Request, status int, data any) (*http.Response, error
 	return nativeJSONResponse(r, status, map[string]any{"ok": true, "data": data})
 }
 func (t *encryptedTransport) nativeOne(r *http.Request, host, op string) (*http.Response, error) {
-	if r.Method != "GET" && r.Method != "POST" {
+	if r.Method != "GET" && r.Method != "POST" && r.Method != "DELETE" {
 		return nil, fmt.Errorf("unsupported native Relay method")
 	}
-	if (op == "send") != (r.Method == "POST") {
+	if (op == "send" || op == "create") != (r.Method == "POST") {
+		return nil, fmt.Errorf("unsupported native Relay method for operation")
+	}
+	if (op == "delete") != (r.Method == "DELETE") {
 		return nil, fmt.Errorf("unsupported native Relay method for operation")
 	}
 	if !hostName.MatchString(host) || host == "all" {
@@ -77,6 +80,12 @@ func (t *encryptedTransport) nativeOne(r *http.Request, host, op string) (*http.
 		}
 		base["entries"] = entries
 		return nativeSuccess(r, 200, map[string]any{"results": []any{base}, "partial": false})
+	}
+	if op == "create" {
+		return t.nativeCreate(r, channel, host)
+	}
+	if op == "delete" {
+		return t.nativeDelete(r, channel, host, agent)
 	}
 	if op == "send" {
 		return t.nativeSend(r, channel, host, agent)
@@ -290,4 +299,205 @@ func (c *nativeChannel) activity(host, agent string, tail int) (map[string]any, 
 		return nil, nativeFailure
 	}
 	return map[string]any{"host": host, "agentId": agent, "fetchedAt": nativeFetchedAt(), "timeline": payload}, nil
+}
+
+func (t *encryptedTransport) nativeCreate(r *http.Request, channel *nativeChannel, host string) (*http.Response, error) {
+	if r.Body == nil {
+		return nil, fmt.Errorf("native create body is required")
+	}
+	raw, err := readBounded(r.Body, 262144)
+	if r.Body != nil {
+		r.Body.Close()
+	}
+	if err != nil {
+		return nil, err
+	}
+	var request struct {
+		Cwd              string            `json:"cwd"`
+		Title            string            `json:"title"`
+		WorkspaceID      string            `json:"workspaceId"`
+		WorkspaceTitle   string            `json:"workspaceTitle"`
+		Provider         string            `json:"provider"`
+		Model            string            `json:"model"`
+		ModeID           string            `json:"modeId"`
+		ThinkingOptionID string            `json:"thinkingOptionId"`
+		Prompt           string            `json:"prompt"`
+		Labels           map[string]string `json:"labels"`
+	}
+	if strictJSON(raw, &request) != nil || !strings.HasPrefix(request.Cwd, "/") || len(request.Cwd) > 4096 {
+		return nil, fmt.Errorf("invalid native create body")
+	}
+	if request.Prompt != "" && (strings.TrimSpace(request.Prompt) == "" || len(utf16.Encode([]rune(request.Prompt))) > 65536) {
+		return nil, fmt.Errorf("invalid native create prompt")
+	}
+	workspaceID := strings.TrimSpace(request.WorkspaceID)
+	workspaceTitle := strings.TrimSpace(request.WorkspaceTitle)
+	if workspaceID == "" && workspaceTitle != "" {
+		wsPayload, err := channel.rpc("workspace.create.request", "workspace.create.response", map[string]any{
+			"title":  workspaceTitle,
+			"source": map[string]any{"kind": "directory", "path": request.Cwd},
+		})
+		if err != nil {
+			return nil, err
+		}
+		ws := objectField(wsPayload, "workspace")
+		workspaceID = stringField(ws, "id")
+		if workspaceID == "" {
+			return nil, nativeFailure
+		}
+	}
+	provider := strings.TrimSpace(request.Provider)
+	if provider == "" {
+		provider = "codex"
+	}
+	model := strings.TrimSpace(request.Model)
+	if model == "" && strings.Contains(provider, "/") {
+		parts := strings.SplitN(provider, "/", 2)
+		provider = parts[0]
+		model = parts[1]
+	}
+	config := map[string]any{
+		"provider": provider,
+		"cwd":      request.Cwd,
+	}
+	if model != "" {
+		config["model"] = model
+	}
+	if m := strings.TrimSpace(request.ModeID); m != "" {
+		config["modeId"] = m
+	}
+	if th := strings.TrimSpace(request.ThinkingOptionID); th != "" {
+		config["thinkingOptionId"] = th
+	}
+	if title := strings.TrimSpace(request.Title); title != "" {
+		config["title"] = title
+	}
+	fields := map[string]any{"config": config}
+	if workspaceID != "" {
+		fields["workspaceId"] = workspaceID
+	}
+	if request.Prompt != "" {
+		fields["initialPrompt"] = request.Prompt
+	}
+	if len(request.Labels) > 0 {
+		fields["labels"] = request.Labels
+	}
+	agentObj, err := channel.createAgent(fields)
+	if err != nil {
+		return nil, err
+	}
+	agentID := stringField(agentObj, "id")
+	if agentID == "" {
+		return nil, nativeFailure
+	}
+	actualWs := stringField(agentObj, "workspaceId")
+	if actualWs == "" {
+		actualWs = workspaceID
+	}
+	var wsValue any
+	if actualWs != "" {
+		wsValue = actualWs
+	}
+	return nativeSuccess(r, 200, map[string]any{
+		"host":        host,
+		"agentId":     agentID,
+		"workspaceId": wsValue,
+		"fetchedAt":   nativeFetchedAt(),
+		"agent":       agentObj,
+	})
+}
+
+func (t *encryptedTransport) nativeDelete(r *http.Request, channel *nativeChannel, host, agent string) (*http.Response, error) {
+	if err := channel.deleteAgent(agent); err != nil {
+		return nil, err
+	}
+	return nativeSuccess(r, 200, map[string]any{
+		"host":    host,
+		"agentId": agent,
+		"deleted": true,
+	})
+}
+
+func (c *nativeChannel) createAgent(fields map[string]any) (map[string]any, error) {
+	id := nativeUUID()
+	if id == "" {
+		return nil, nativeFailure
+	}
+	fields["type"] = "create_agent_request"
+	fields["requestId"] = id
+	c.deadline(30 * time.Second)
+	if c.send(map[string]any{"type": "session", "message": fields}) != nil {
+		return nil, nativeFailure
+	}
+	for i := 0; i < 1000; i++ {
+		m, err := c.read()
+		if err != nil {
+			return nil, err
+		}
+		if stringField(m, "type") != "session" {
+			continue
+		}
+		msg := objectField(m, "message")
+		payload := objectField(msg, "payload")
+		if stringField(payload, "requestId") != id {
+			continue
+		}
+		if stringField(msg, "type") == "status" {
+			switch stringField(payload, "status") {
+			case "agent_created":
+				agentObj := objectField(payload, "agent")
+				if stringField(agentObj, "id") == "" {
+					return nil, nativeFailure
+				}
+				return agentObj, nil
+			case "agent_create_failed":
+				return nil, fmt.Errorf("native daemon rejected agent creation")
+			}
+		}
+		if stringField(msg, "type") == "agent.create.response" {
+			if errVal, exists := payload["error"]; exists && errVal != nil && errVal != "" {
+				return nil, fmt.Errorf("native daemon rejected agent creation")
+			}
+			agentObj := objectField(payload, "agent")
+			if stringField(agentObj, "id") != "" {
+				return agentObj, nil
+			}
+		}
+	}
+	return nil, nativeFailure
+}
+
+func (c *nativeChannel) deleteAgent(agent string) error {
+	id := nativeUUID()
+	if id == "" {
+		return nativeFailure
+	}
+	fields := map[string]any{
+		"type":      "delete_agent_request",
+		"agentId":   agent,
+		"requestId": id,
+	}
+	c.deadline(15 * time.Second)
+	if c.send(map[string]any{"type": "session", "message": fields}) != nil {
+		return nativeFailure
+	}
+	for i := 0; i < 1000; i++ {
+		m, err := c.read()
+		if err != nil {
+			return err
+		}
+		if stringField(m, "type") != "session" {
+			continue
+		}
+		msg := objectField(m, "message")
+		payload := objectField(msg, "payload")
+		if stringField(payload, "requestId") != id {
+			continue
+		}
+		if stringField(msg, "type") == "agent_deleted" {
+			return nil
+		}
+		return nativeFailure
+	}
+	return nativeFailure
 }
