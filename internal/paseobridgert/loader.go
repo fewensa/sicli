@@ -92,6 +92,7 @@ func fixSpec(body []byte) ([]byte, error) {
 			delete(paths, path)
 		}
 	}
+	ensureCreateDeletePaths(paths)
 	// Use the configured API origin, never a server address supplied by the spec.
 	delete(doc, "servers")
 	for _, raw := range paths {
@@ -138,4 +139,84 @@ func validateOrigin(raw string) error {
 		return fmt.Errorf("paseo-bridge Base URL must be an origin without a path")
 	}
 	return nil
+}
+func ensureCreateDeletePaths(paths map[string]any) {
+	hostParam := map[string]any{
+		"in": "path", "name": "host", "required": true,
+		"schema": map[string]any{"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$"},
+	}
+	agentParam := map[string]any{
+		"in": "path", "name": "agent", "required": true,
+		"schema": map[string]any{"type": "string", "pattern": "^[a-zA-Z0-9_-]{1,128}$"},
+	}
+	if _, exists := paths["/api/v1/hosts/{host}/agents"]; !exists {
+		paths["/api/v1/hosts/{host}/agents"] = map[string]any{
+			"post": map[string]any{
+				"operationId":         "createAgent",
+				"summary":             "Create a standalone agent on a host",
+				"description":         "Creates an independent agent (and optionally a new workspace if workspaceTitle is provided without workspaceId) without injecting into an existing agent session.",
+				"tags":                []any{"create"},
+				"x-bridge-operations": []any{"create"},
+				"security":            []any{map[string]any{securitySchemeName: []any{}}},
+				"parameters":          []any{hostParam},
+				"requestBody": map[string]any{
+					"required": true,
+					"content": map[string]any{
+						"application/json": map[string]any{
+							"schema": map[string]any{
+								"type": "object",
+								"properties": map[string]any{
+									"cwd":              map[string]any{"type": "string", "minLength": 1, "maxLength": 4096},
+									"title":            map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
+									"workspaceId":      map[string]any{"type": "string", "pattern": "^wks_[a-f0-9]{16}$"},
+									"workspaceTitle":   map[string]any{"type": "string", "minLength": 1, "maxLength": 200},
+									"provider":         map[string]any{"type": "string", "minLength": 1, "maxLength": 128, "default": "codex"},
+									"model":            map[string]any{"type": "string", "minLength": 1, "maxLength": 256},
+									"modeId":           map[string]any{"type": "string", "minLength": 1, "maxLength": 128},
+									"thinkingOptionId": map[string]any{"type": "string", "minLength": 1, "maxLength": 128},
+									"prompt":           map[string]any{"type": "string", "minLength": 1, "maxLength": 65536},
+									"labels":           map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string", "maxLength": 512}},
+								},
+								"required":             []any{"cwd"},
+								"additionalProperties": false,
+							},
+						},
+					},
+				},
+				"responses": map[string]any{
+					"200": map[string]any{
+						"description": "Created agent snapshot.",
+						"content": map[string]any{
+							"application/json": map[string]any{
+								"schema": map[string]any{"type": "object"},
+							},
+						},
+					},
+				},
+			},
+		}
+	}
+	if item, ok := paths["/api/v1/hosts/{host}/agents/{agent}"].(map[string]any); ok {
+		if _, hasDel := item["delete"]; !hasDel {
+			item["delete"] = map[string]any{
+				"operationId":         "deleteAgent",
+				"summary":             "Delete an agent on a host",
+				"description":         "Deletes the specified agent on the target host.",
+				"tags":                []any{"delete"},
+				"x-bridge-operations": []any{"delete"},
+				"security":            []any{map[string]any{securitySchemeName: []any{}}},
+				"parameters":          []any{hostParam, agentParam},
+				"responses": map[string]any{
+					"200": map[string]any{
+						"description": "Deleted agent.",
+						"content": map[string]any{
+							"application/json": map[string]any{
+								"schema": map[string]any{"type": "object"},
+							},
+						},
+					},
+				},
+			}
+		}
+	}
 }

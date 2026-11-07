@@ -10,3 +10,4 @@ coverage.out
 *.sha256
 /pingcode
 /pingcode.exe
+.worktrees/

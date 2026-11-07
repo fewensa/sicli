@@ -177,6 +177,31 @@ func newNativeFixture(t *testing.T) *nativeFixture {
 				payload["final"] = map[string]any{"id": stringField(request, "agentId"), "status": "idle"}
 				payload["error"] = nil
 				payload["lastMessage"] = "SYNTHETIC-PRIVATE-TEXT"
+			case "workspace.create.request":
+				responseType = "workspace.create.response"
+				payload["workspace"] = map[string]any{"id": "wks_0123456789abcdef", "workspaceDirectory": "/synthetic", "name": stringField(request, "title")}
+				payload["error"] = nil
+			case "create_agent_request":
+				responseType = "status"
+				cfg := objectField(request, "config")
+				wsID := stringField(request, "workspaceId")
+				if wsID == "" {
+					wsID = "wks_default012345678"
+				}
+				payload["status"] = "agent_created"
+				payload["agent"] = map[string]any{
+					"id":                 "agent-created-1",
+					"status":             "idle",
+					"cwd":                stringField(cfg, "cwd"),
+					"workspaceId":        wsID,
+					"provider":           stringField(cfg, "provider"),
+					"model":              cfg["model"],
+					"title":              cfg["title"],
+					"pendingPermissions": []any{},
+				}
+			case "delete_agent_request":
+				responseType = "agent_deleted"
+				payload["agentId"] = stringField(request, "agentId")
 			case "send_agent_message_request":
 				f.sends.Add(1)
 				if stringField(request, "text") != "SYNTHETIC-PROMPT" || !nativeID.MatchString(stringField(request, "messageId")) {
@@ -271,6 +296,24 @@ func TestNativeOperations(t *testing.T) {
 	guard := filepath.Join(f.transport.keys.native.StateDir, "submissions", "test.agent.json")
 	if _, err = os.Lstat(guard); !os.IsNotExist(err) {
 		t.Fatal("confirmed send retained guard")
+	}
+	createResp, err := f.request(t, "/api/v1/hosts/test/agents", "POST", `{"cwd":"/synthetic","workspaceTitle":"SeatB","title":"WorkerB","provider":"codex","model":"gpt-6.1-sol"}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createRaw, _ := io.ReadAll(createResp.Body)
+	createResp.Body.Close()
+	if createResp.StatusCode != 200 || !bytes.Contains(createRaw, []byte(`"agentId":"agent-created-1"`)) || !bytes.Contains(createRaw, []byte(`"workspaceId":"wks_0123456789abcdef"`)) {
+		t.Fatalf("create: %s", createRaw)
+	}
+	deleteResp, err := f.request(t, "/api/v1/hosts/test/agents/agent-created-1", "DELETE", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deleteRaw, _ := io.ReadAll(deleteResp.Body)
+	deleteResp.Body.Close()
+	if deleteResp.StatusCode != 200 || !bytes.Contains(deleteRaw, []byte(`"deleted":true`)) {
+		t.Fatalf("delete: %s", deleteRaw)
 	}
 }
 func TestNativeUncertainSendSurvivesRestart(t *testing.T) {
