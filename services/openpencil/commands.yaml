@@ -1,0 +1,12 @@
+surface:
+  source: https://cloud.openpencil.dev/mcp
+  generation: runtime-mcp-discovery
+  naming: upstream-mcp-tool-names
+  coverage: authorized-tools
+support_commands:
+  discovery: [tool list, ls, inspect]
+  auth: [auth login, auth status, auth logout]
+arguments:
+  preferred: [--args-json, --args-file]
+output:
+  structured_flag: --json

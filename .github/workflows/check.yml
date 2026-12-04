@@ -33,3 +33,6 @@ jobs:
 
       - name: Verify repository
         run: just verify
+
+      - name: Verify packaged OpenPencil CLI
+        run: just test-openpencil
