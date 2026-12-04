@@ -1,0 +1,19 @@
+id: openpencil
+name: OpenPencil Cloud
+status: active
+implementation:
+  type: mcp2cli-command
+  package: ./cmd/openpencil
+  command: openpencil
+  runtime: mcp2cli@0.1.10
+authentication:
+  supported: [oauth-authorization-code-pkce, bearer-token]
+  header: Authorization
+  scheme: Bearer
+  local_commands: [auth login, auth status, auth logout]
+surface:
+  source: https://cloud.openpencil.dev/mcp
+  transport: streamable_http
+  generation: runtime-mcp-discovery
+notes:
+  - Runtime archives support Linux and macOS amd64/arm64.
