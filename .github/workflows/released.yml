@@ -89,6 +89,7 @@ jobs:
           - openpencil
           - penpot
           - paseo-bridge
+          - aityp
         goos:
           - linux
           - darwin

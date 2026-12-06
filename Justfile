@@ -52,6 +52,20 @@ test-penpot:
     "${smoke_env[@]}" "$scratch/penpot" auth status | grep -F 'state: logged_out'
     PENPOT_TEST_BINARY="$scratch/penpot" go test -count=1 ./internal/penpotrt ./cmd/penpot
 
+test-aityp:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch="$(mktemp -d)"
+    trap 'rm -rf "$scratch"' EXIT
+    goos="$(go env GOOS)"
+    goarch="$(go env GOARCH)"
+    OUT_DIR="$scratch" just build-archive aityp "$goos" "$goarch"
+    tar -xzf "$scratch/aityp_{{ version }}_${goos}_${goarch}.tar.gz" -C "$scratch"
+    smoke_env=(env HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" AITYP_BASE_URL= AITYP_CONTEXT=)
+    "${smoke_env[@]}" "$scratch/aityp" --version | grep -Fx 'aityp {{ version }} ({{ commit }})'
+    "${smoke_env[@]}" "$scratch/aityp" image --help | grep -F -- '--search'
+    go test -count=1 ./internal/aityprt ./cmd/aityp
+
 test-release:
     go test -count=1 ./internal/releasecheck
 
@@ -94,6 +108,12 @@ release-build: _validate-version
     @just build-archive paseo-bridge darwin arm64
     @just build-archive paseo-bridge windows amd64
     @just build-archive paseo-bridge windows arm64
+    @just build-archive aityp linux amd64
+    @just build-archive aityp linux arm64
+    @just build-archive aityp darwin amd64
+    @just build-archive aityp darwin arm64
+    @just build-archive aityp windows amd64
+    @just build-archive aityp windows arm64
     @just release-checksums
     @echo "release artifacts in {{ out_dir }}"
     @ls -lh "{{ out_dir }}"
@@ -106,8 +126,8 @@ release-checksums: _validate-version
     set -euo pipefail
     cd "{{ out_dir }}"
     archive_count="$(find . -maxdepth 1 -type f \( -name '*_{{ version }}_*.tar.gz' -o -name '*_{{ version }}_*.zip' \) | wc -l)"
-    if [[ "$archive_count" -ne 24 ]]; then
-      echo "expected 24 release archives, found ${archive_count}" >&2
+    if [[ "$archive_count" -ne 30 ]]; then
+      echo "expected 30 release archives, found ${archive_count}" >&2
       exit 1
     fi
     sha256sum ./*_"{{ version }}"_*.tar.gz ./*_"{{ version }}"_*.zip > checksums.txt
@@ -130,7 +150,7 @@ _build-archive command goos goarch:
     if [[ "$goos" == "windows" ]]; then
       binary="${binary}.exe"
     fi
-    if [[ "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" || "$command" == "paseo-bridge" ]]; then
+    if [[ "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" || "$command" == "paseo-bridge" || "$command" == "aityp" ]]; then
       ldflags+=" -X main.version={{ version }} -X main.commit={{ commit }}"
     fi
 
