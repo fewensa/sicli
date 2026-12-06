@@ -1,7 +1,6 @@
 package penpotrt
 
 import (
-	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -12,52 +11,54 @@ import (
 )
 
 func TestBrowserDiscovery(t *testing.T) {
-	home := t.TempDir()
 	path := t.TempDir()
-	write := func(name string) string {
-		t.Helper()
-		if err := os.MkdirAll(filepath.Dir(name), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(name, []byte("#!/bin/sh\n"), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		return name
-	}
-	oldShell := write(filepath.Join(home, ".cache/ms-playwright/chromium_headless_shell-199/chrome-headless-shell-linux64/chrome-headless-shell"))
-	newChrome := write(filepath.Join(home, "Library/Caches/ms-playwright/chromium-200/chrome-mac-arm64/chrome"))
-	assertBrowser := func(override, goos string, lookup func(string) (string, error), want string) {
-		t.Helper()
-		if got, err := findBrowser(override, home, goos, lookup); err != nil || got != want {
-			t.Fatalf("browser = %q, %v, want %q", got, err, want)
-		}
-	}
 	t.Setenv("PATH", path)
-	assertBrowser("", "linux", exec.LookPath, newChrome)
-	newShell := write(filepath.Join(home, ".cache/ms-playwright/chromium_headless_shell-200/chrome-headless-shell-linux64/chrome-headless-shell"))
-	assertBrowser("", "linux", exec.LookPath, newShell)
-	chrome := write(filepath.Join(path, "google-chrome"))
-	assertBrowser("", "linux", exec.LookPath, chrome)
-	chromium := write(filepath.Join(path, "chromium"))
-	assertBrowser("", "linux", exec.LookPath, chromium)
-	assertBrowser(oldShell, "linux", exec.LookPath, oldShell)
-	if _, err := findBrowser("missing", home, "linux", exec.LookPath); err == nil {
+	write := func(name string, mode os.FileMode) string {
+		t.Helper()
+		binary := filepath.Join(path, name)
+		if err := os.WriteFile(binary, []byte("#!/bin/sh\n"), mode); err != nil {
+			t.Fatal(err)
+		}
+		return binary
+	}
+	chrome := write("google-chrome", 0o700)
+	custom := write("custom", 0o700)
+	write("chromium", 0o700)
+	invalid := write("invalid", 0o600)
+	for _, tc := range []struct{ override, want string }{
+		{custom, custom}, {"", chrome},
+	} {
+		if got, err := findBrowser(tc.override, "linux", exec.LookPath); err != nil || got != tc.want {
+			t.Fatalf("browser = %q, %v, want %q", got, err, tc.want)
+		}
+	}
+	if _, err := findBrowser(invalid, "linux", exec.LookPath); err == nil {
 		t.Fatal("invalid override should produce an error")
 	}
-	macCache := write(filepath.Join(home, "Library/Caches/ms-playwright/chromium-201/chrome-mac-arm64",
-		"Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"))
-	t.Setenv("PATH", t.TempDir())
-	assertBrowser("", "darwin", exec.LookPath, macCache)
-	mac := "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-	assertBrowser("", "darwin", func(name string) (string, error) {
-		if name == mac {
-			return name, nil
-		}
-		return "", fmt.Errorf("unavailable")
-	}, mac)
+
+	var checked []string
+	lookup := func(name string) (string, error) {
+		checked = append(checked, name)
+		return "", os.ErrNotExist
+	}
+	wantPATH := []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+		"microsoft-edge", "microsoft-edge-stable", "brave-browser", "brave", "vivaldi"}
+	wantMac := []string{
+		"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+		"/Applications/Chromium.app/Contents/MacOS/Chromium",
+		"/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+		"/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+	}
+	if got, err := findBrowser("", "linux", lookup); got != "" || err != nil || !slices.Equal(checked, wantPATH) {
+		t.Fatalf("Linux search = %v, returned %q, %v", checked, got, err)
+	}
+	checked = nil
+	if got, err := findBrowser("", "darwin", lookup); got != "" || err != nil || !slices.Equal(checked, append(wantPATH, wantMac...)) {
+		t.Fatalf("macOS search = %v, returned %q, %v", checked, got, err)
+	}
 }
 
-func TestBrowserFlagsAndLibraryPath(t *testing.T) {
+func TestBrowserFlags(t *testing.T) {
 	profile := t.TempDir()
 	want := []string{"--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--no-first-run",
 		"--no-default-browser-check", "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank"}
@@ -66,24 +67,6 @@ func TestBrowserFlagsAndLibraryPath(t *testing.T) {
 	}
 	if got := browserArgs("/bin/chromium", profile); !slices.Equal(got, append([]string{"--headless=new"}, want...)) {
 		t.Fatalf("Chromium flags = %v", got)
-	}
-	lib := t.TempDir()
-	for _, tc := range []struct {
-		os   string
-		env  []string
-		want []string
-	}{
-		{"linux", []string{"A=1"}, []string{"A=1", "LD_LIBRARY_PATH=" + lib}},
-		{"linux", []string{"A=1", "LD_LIBRARY_PATH=/former"}, []string{"A=1", "LD_LIBRARY_PATH=" + lib + string(os.PathListSeparator) + "/former"}},
-		{"linux", []string{"LD_LIBRARY_PATH=" + lib}, []string{"LD_LIBRARY_PATH=" + lib}},
-		{"darwin", []string{"A=1"}, []string{"A=1"}},
-	} {
-		if got := browserEnv(tc.env, tc.os, lib); !slices.Equal(got, tc.want) {
-			t.Fatalf("browser environment = %v, want %v", got, tc.want)
-		}
-	}
-	if got := browserEnv([]string{"A=1"}, "linux", filepath.Join(lib, "missing")); !slices.Equal(got, []string{"A=1"}) {
-		t.Fatal("added an unavailable library path")
 	}
 }
 
@@ -100,11 +83,11 @@ func TestBrowserAuthURL(t *testing.T) {
 		}
 	}
 	for _, target := range []string{
-		"https://fonts.googleapis.com/api/font",
+		"https://fonts.example.test/api/font",
 		"http://design.example.test:8443/penpot/api/profile",
 		"https://design.example.test/penpot/api/profile",
 		"https://design.example.test:8443/api/profile",
-		"https://design.example.test:8443.evil/penpot/api/profile",
+		"https://invalid-port.example.test:8443bad/penpot/api/profile",
 		rawBase + "/api",
 		rawBase + "/assets",
 		rawBase + "/api-v2/request",

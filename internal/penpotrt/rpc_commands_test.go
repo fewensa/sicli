@@ -168,7 +168,7 @@ func TestRPCRedactsBothCredentials(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		checkPAT(t, r, rpcTestPAT)
 		query := url.QueryEscape(rpcTestKey)
-		fmt.Fprintf(w, ` {"authorization":"Token %s","url":"https://example.test/mcp/stream?userToken=%s",
+		fmt.Fprintf(w, ` {"authorization":"Token %s","url":"https://design.example.test/mcp/stream?userToken=%s",
 			"encoded_pat":"test-pat%%2bsecret%%2fencoded",
 			"alternate_pat":"Token \u0074est-pat+secret\/encoded","alternate_key":"\u0074%s","plain":"\u0061"} `,
 			rpcTestPAT, query, query[1:])

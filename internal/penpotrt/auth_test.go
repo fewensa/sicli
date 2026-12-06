@@ -374,7 +374,7 @@ func TestKeyLoginAndContexts(t *testing.T) {
 func TestInvalidKeyURLs(t *testing.T) {
 	setupState(t)
 	for _, raw := range []string{
-		"http://remote.test/mcp/stream?userToken=secret-sentinel",
+		"http://remote.example.test/mcp/stream?userToken=secret-sentinel",
 		"https://design.example.test/mcp/stream?userToken=%ZZsecret-sentinel",
 		"https://design.example.test/mcp?userToken=secret-sentinel",
 		"https://design.example.test/mcp/stream?userToken=secret-sentinel&userToken=second",
@@ -383,5 +383,36 @@ func TestInvalidKeyURLs(t *testing.T) {
 		if got := runCLI(t, raw, 1, "auth", "login", "--non-interactive"); strings.Contains(got, "secret-sentinel") {
 			t.Fatal("invalid key URL leaked")
 		}
+	}
+}
+
+func TestLegacyCredentialsWithoutBaseURLStayUnbound(t *testing.T) {
+	dir := setupState(t)
+	current := config{AccessToken: "legacy-mock-pat", Token: "legacy-mock-key"}
+	writeTestConfig(t, dir, current)
+	path := filepath.Join(dir, "config.toml")
+
+	out := runCLI(t, "", 0, "auth", "status", "--json")
+	if !strings.Contains(out, `"state": "logged_out"`) ||
+		!strings.Contains(out, `"base_url": "https://design.penpot.app"`) ||
+		!strings.Contains(out, `"rpc_ready": false`) ||
+		!strings.Contains(out, `"mcp_ready": false`) {
+		t.Fatalf("unexpected status for unbound credentials: %s", out)
+	}
+
+	// Only the local fixture could receive an RPC, even if credentials were incorrectly enabled.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("unbound credentials reached an RPC endpoint")
+		http.Error(w, "unexpected request", http.StatusBadRequest)
+	}))
+	defer server.Close()
+	if out := runCLI(t, "", 1, "--base-url", server.URL, "team", "list"); !strings.Contains(out, rpcLoginHint) {
+		t.Fatalf("team list should require login: %s", out)
+	}
+	if out := runCLI(t, "", 1, "ls"); !strings.Contains(out, "run penpot auth login") {
+		t.Fatalf("tool discovery should require login: %s", out)
+	}
+	if got, err := loadConfig(path); err != nil || got != current {
+		t.Fatal("read-only commands did not preserve the saved credentials")
 	}
 }
