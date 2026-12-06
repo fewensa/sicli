@@ -1,13 +1,13 @@
 # Third-party notices
 
-This file records licenses for third-party code linked into `hast`, `openpencil`,
+This file records licenses for third-party code linked into `hast`, `openpencil`, `penpot`,
 `paseo-bridge`, and `sicli` release binaries.
 
 ## Summary
 
 - Direct dependency for YAML decode: `gopkg.in/yaml.v3` `v3.0.1` (MIT)
 - Direct dependency for TOML decode: `github.com/pelletier/go-toml/v2` `v2.4.3` (MIT)
-- Runtime distributed with Hast and OpenPencil: `mcp2cli` `v0.1.10` (Apache-2.0)
+- Runtime distributed with Hast, OpenPencil, and Penpot: `mcp2cli` `v0.1.10` (Apache-2.0)
 - Direct dependency for Paseo Bridge: Restish `v2.3.0` (MIT)
 - Direct dependency for OpenAPI loading: `github.com/pb33f/libopenapi` `v0.35.0` (Apache-2.0)
 

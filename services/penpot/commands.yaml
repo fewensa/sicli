@@ -1,0 +1,13 @@
+surface:
+  source: https://penpot.iprtapp.com/mcp/stream
+  generation: runtime-mcp-discovery
+  naming: upstream-mcp-tool-names
+  coverage: authorized-tools
+support_commands:
+  discovery: [tool list, ls, inspect]
+  auth: [auth login, auth status, auth logout]
+  context: [context list, context current, context use]
+arguments:
+  preferred: [--args-json, --args-file]
+output:
+  structured_flag: --json

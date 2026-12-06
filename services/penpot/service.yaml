@@ -1,0 +1,19 @@
+id: penpot
+name: Penpot
+status: active
+implementation:
+  type: mcp2cli-command
+  package: ./cmd/penpot
+  command: penpot
+  runtime: mcp2cli@0.1.10
+authentication:
+  supported: [password, mcp-key]
+  query_parameter: userToken
+  local_commands: [auth login, auth status, auth logout]
+surface:
+  source: https://penpot.iprtapp.com/mcp/stream
+  transport: streamable_http
+  generation: runtime-mcp-discovery
+notes:
+  - The local proxy forwards the token to the selected Penpot instance.
+  - Runtime archives support Linux and macOS amd64/arm64.

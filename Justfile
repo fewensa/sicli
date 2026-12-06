@@ -37,6 +37,24 @@ test-openpencil:
     test -x "$runtime"
     OPENPENCIL_TEST_MCP2CLI="$runtime" go test -count=1 ./cmd/openpencil
 
+test-penpot:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch="$(mktemp -d)"
+    trap 'rm -rf "$scratch"' EXIT
+    goos="$(go env GOOS)"
+    goarch="$(go env GOARCH)"
+    OUT_DIR="$scratch" just build-archive penpot "$goos" "$goarch"
+    tar -xzf "$scratch/penpot_{{ version }}_${goos}_${goarch}.tar.gz" -C "$scratch"
+    smoke_env=(env HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache")
+    "${smoke_env[@]}" "$scratch/penpot" --version | grep -F 'penpot {{ version }} ({{ commit }})'
+    "${smoke_env[@]}" "$scratch/penpot" --help | grep -F 'Usage: penpot'
+    "${smoke_env[@]}" "$scratch/penpot" auth status | grep -F 'state: logged_out'
+    PENPOT_TEST_BINARY="$scratch/penpot" go test -count=1 ./internal/penpotrt ./cmd/penpot
+
+test-release:
+    go test -count=1 ./internal/releasecheck
+
 test-paseo-bridge:
     go test ./internal/paseobridgert ./cmd/paseo-bridge
 
@@ -66,6 +84,10 @@ release-build: _validate-version
     @just build-archive openpencil linux arm64
     @just build-archive openpencil darwin amd64
     @just build-archive openpencil darwin arm64
+    @just build-archive penpot linux amd64
+    @just build-archive penpot linux arm64
+    @just build-archive penpot darwin amd64
+    @just build-archive penpot darwin arm64
     @just build-archive paseo-bridge linux amd64
     @just build-archive paseo-bridge linux arm64
     @just build-archive paseo-bridge darwin amd64
@@ -84,8 +106,8 @@ release-checksums: _validate-version
     set -euo pipefail
     cd "{{ out_dir }}"
     archive_count="$(find . -maxdepth 1 -type f \( -name '*_{{ version }}_*.tar.gz' -o -name '*_{{ version }}_*.zip' \) | wc -l)"
-    if [[ "$archive_count" -ne 20 ]]; then
-      echo "expected 20 release archives, found ${archive_count}" >&2
+    if [[ "$archive_count" -ne 24 ]]; then
+      echo "expected 24 release archives, found ${archive_count}" >&2
       exit 1
     fi
     sha256sum ./*_"{{ version }}"_*.tar.gz ./*_"{{ version }}"_*.zip > checksums.txt
@@ -108,13 +130,13 @@ _build-archive command goos goarch:
     if [[ "$goos" == "windows" ]]; then
       binary="${binary}.exe"
     fi
-    if [[ "$command" == "hast" || "$command" == "openpencil" || "$command" == "paseo-bridge" ]]; then
+    if [[ "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" || "$command" == "paseo-bridge" ]]; then
       ldflags+=" -X main.version={{ version }} -X main.commit={{ commit }}"
     fi
 
     stage="$(mktemp -d)"
     echo "building ${archive_base}"
-    if [[ "$command" == "hast" || "$command" == "openpencil" ]]; then
+    if [[ "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" ]]; then
       case "${goos}/${goarch}" in
         linux/amd64) target=x86_64-unknown-linux-musl; expected=a0e53b0685638b0263415fa891d5884f52419b24579dc513fd2db1c11327735e ;;
         linux/arm64) target=aarch64-unknown-linux-musl; expected=0fd984d7398d1d6db8b583d63a33dbdfaab3c928c59848299addfdfd50121b6c ;;
