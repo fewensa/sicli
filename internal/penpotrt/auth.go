@@ -15,12 +15,13 @@ import (
 )
 
 const authHelp = `Usage: penpot auth <login|status|logout>
-  login [--mode password|key] [--email EMAIL --password-stdin]
-  login [--mode key] --non-interactive
+  login [--mode password] [--email EMAIL --password-stdin]
+  login --mode token|key [--non-interactive]
   status [--json]
   logout
 
 Use --base-url URL or PENPOT_BASE_URL to select a Penpot instance.
+Token login accepts a Personal Access Token and configures MCP access.
 Key login accepts a bare MCP token or an MCP URL from Penpot Integrations.
 `
 
@@ -43,28 +44,46 @@ func runAuth(ctx context.Context, args []string, manager contextflow.Manager, se
 		if err != nil {
 			return err
 		}
-		status := authflow.StatusReport{
-			Configured: c.Token != "" && base == c.BaseURL, Context: selection.Name, ContextSource: selection.Source,
-			BaseURL: base, BaseURLSource: source, ConfigPath: path,
+		status := struct {
+			authflow.StatusReport
+			State    string `json:"state"`
+			Instance string `json:"base_url"`
+			Email    string `json:"email,omitempty"`
+			MCPReady bool   `json:"mcp_ready"`
+			RPCReady bool   `json:"rpc_ready"`
+		}{
+			StatusReport: authflow.StatusReport{
+				Context: selection.Name, ContextSource: selection.Source,
+				BaseURL: base, BaseURLSource: source, ConfigPath: path,
+			},
+			State: "logged_out", Instance: base,
 		}
-		state := "logged_out"
+		if base == c.BaseURL {
+			status.Email = c.Email
+			status.MCPReady, status.RPCReady = c.Token != "", c.AccessToken != ""
+		}
+		status.Configured = status.MCPReady || status.RPCReady
 		if status.Configured {
 			status.Mode, status.CredentialSource = "mcp", authflow.SourceConfig
-			state = "authenticated"
+			if status.RPCReady {
+				status.Mode = "token"
+			}
+			status.State = "authenticated"
 		}
 		if len(args) == 2 {
 			return authflow.WriteJSON(streams.Stdout, status)
 		}
-		fmt.Fprintf(streams.Stdout, "state: %s\ncontext: %s\nbase_url: %s\n", state, selection.Name, base)
-		if status.Configured && c.Email != "" {
-			fmt.Fprintf(streams.Stdout, "email: %s\n", c.Email)
+		fmt.Fprintf(streams.Stdout, "state: %s\ncontext: %s\nbase_url: %s\nmcp_ready: %t\nrpc_ready: %t\n",
+			status.State, selection.Name, base, status.MCPReady, status.RPCReady)
+		if status.Email != "" {
+			fmt.Fprintf(streams.Stdout, "email: %s\n", status.Email)
 		}
 		return nil
 	case "logout":
 		if len(args) != 1 {
 			return fmt.Errorf("usage: penpot auth logout")
 		}
-		if c.Token != "" || c.Email != "" {
+		if c.Token != "" || c.AccessToken != "" || c.AccessTokenID != "" || c.Email != "" {
 			if err := saveConfig(path, config{BaseURL: c.BaseURL}); err != nil {
 				return err
 			}
@@ -87,18 +106,9 @@ func login(ctx context.Context, args []string, path, override string, c config, 
 		return fmt.Errorf("invalid Penpot login arguments; run penpot auth login --help")
 	}
 	if *mode == "" {
-		switch {
-		case *nonInteractive:
+		*mode = "password"
+		if *nonInteractive {
 			*mode = "key"
-		case !*passwordStdin && *email == "" && isTerminal(streams.Stdin):
-			choice, err := authflow.PromptLine(streams, "Login mode [password/key] (password): ")
-			if err != nil {
-				return err
-			}
-			*mode = choice
-		}
-		if *mode == "" {
-			*mode = "password"
 		}
 	}
 
@@ -123,6 +133,26 @@ func login(ctx context.Context, args []string, path, override string, c config, 
 			}
 		}
 		next = config{BaseURL: base, Token: token}
+	case "token":
+		if *email != "" || *passwordStdin {
+			return fmt.Errorf("email and password-stdin require password mode")
+		}
+		base, _, err := c.baseURL(override)
+		if err != nil {
+			return err
+		}
+		input, err := readSecret(streams, "Penpot Personal Access Token: ", *nonInteractive || !isTerminal(streams.Stdin))
+		if err != nil {
+			return err
+		}
+		token := strings.TrimSpace(input)
+		if token == "" || strings.ContainsAny(token, " \r\n\t") {
+			return fmt.Errorf("a Penpot Personal Access Token is required")
+		}
+		next, err = tokenLogin(ctx, base, token, c)
+		if err != nil {
+			return err
+		}
 	case "password":
 		if *nonInteractive {
 			return fmt.Errorf("use --email EMAIL --password-stdin for scripted password login")
@@ -148,13 +178,12 @@ func login(ctx context.Context, args []string, path, override string, c config, 
 		if password == "" {
 			return fmt.Errorf("Penpot password is required")
 		}
-		token, err := passwordLogin(ctx, base, address, password)
+		next, err = passwordLogin(ctx, base, address, password, c)
 		if err != nil {
 			return err
 		}
-		next = config{BaseURL: base, Email: address, Token: token}
 	default:
-		return fmt.Errorf("Penpot login mode must be password or key")
+		return fmt.Errorf("Penpot login mode must be password, token, or key")
 	}
 	if err := saveConfig(path, next); err != nil {
 		return err
@@ -170,7 +199,11 @@ func isTerminal(reader io.Reader) bool {
 
 func readSecret(streams authflow.IO, prompt string, fromStdin bool) (string, error) {
 	if !fromStdin {
-		return authflow.PromptSecret(streams, prompt)
+		secret, err := authflow.PromptSecret(streams, prompt)
+		if err != nil {
+			return "", fmt.Errorf("could not read Penpot credential from terminal")
+		}
+		return secret, nil
 	}
 	const limit = 64 << 10
 	data, err := io.ReadAll(io.LimitReader(streams.Stdin, limit+1))

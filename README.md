@@ -9,7 +9,7 @@ shipped in their release archive. Users install one command per service.
 
 - `cmd/` contains release command entrypoints (`sicli`, `hast`, `openpencil`, `penpot`, `paseo-bridge`, `aityp`).
 - `internal/hastrt/` exposes Hast MCP tools, resources and prompts with Bearer auth and write guards.
-- `internal/penpotrt/` connects to Penpot MCP with per-context tokens and a loopback proxy.
+- `internal/penpotrt/` handles Penpot authentication, server RPC, MCP tools, and the local Chromium bridge.
 - `internal/paseobridgert/` binds Paseo Bridge OpenAPI 3.1, scoped Bearer auth, E2EE, and send safety to Restish.
 - `internal/aityprt/` binds the bundled Dodo Container Mirror OpenAPI 3.1 to Restish.
 - `internal/cli/` contains JSON helpers used by the `sicli` registry command.
@@ -107,39 +107,89 @@ stores the token with mode `0600` under `sicli/openpencil` in your user config
 directory (`${XDG_CONFIG_HOME:-$HOME/.config}` on Linux or
 `~/Library/Application Support` on macOS). `auth logout` clears the local token.
 
-## Penpot MCP (`penpot`)
+## Penpot (`penpot`)
 
-`penpot` connects to Penpot 2.19.5 over Streamable HTTP. Download the
-`penpot_<version>_<os>_<arch>.tar.gz` archive for Linux or macOS (amd64 or arm64)
-from [GitHub Releases](https://github.com/fewensa/sicli/releases), verify it
-against `checksums.txt`, and install `penpot` into `~/.local/bin`.
+`penpot` supports Penpot 2.19.5 server RPC, MCP tools, and a local headless
+Chromium canvas. Download the `penpot_<version>_<os>_<arch>.tar.gz` archive
+for Linux or macOS (amd64 or arm64), verify it against `checksums.txt`,
+and install `penpot` into `~/.local/bin`. [GitHub Releases](https://github.com/fewensa/sicli/releases)
 
-The default instance is `https://penpot.iprtapp.com`. To select another instance,
-use `--base-url` or `PENPOT_BASE_URL` when you log in. A named context keeps
-that instance and its token separate from your default login.
+The default instance is `https://penpot.iprtapp.com`. Use `--base-url` or
+`PENPOT_BASE_URL` to pick an instance at login. Named contexts keep their
+own instance and credentials.
+
+### Sign in
+
+- `penpot auth login` prompts for your email and password. It reuses a
+  valid Personal Access Token for the selected instance or creates one with
+  no expiration. For scripts, pipe the password to
+  `penpot auth login --email EMAIL --password-stdin`.
+- `penpot auth login --mode token` accepts a single Personal Access Token
+  at a hidden prompt. For scripts, pipe the token to
+  `penpot auth login --mode token --non-interactive`.
+- `penpot auth login --mode key` accepts an MCP key or the full MCP URL
+  from Penpot Integrations. `penpot auth login --non-interactive` retains
+  the key-only stdin workflow. A full MCP URL selects its own instance.
+
+Password and PAT login also set up the MCP key and enable MCP on your
+Penpot account. Existing key-only configs keep working for MCP tools. Use
+`penpot auth status --json` to check `mcp_ready` and `rpc_ready`.
 
 ```sh
-penpot auth login --mode password
 penpot context use cloud
-penpot --base-url https://design.penpot.app auth login --mode key
-penpot auth status
+penpot --base-url https://design.penpot.app auth login --mode token
+penpot auth status --json
+penpot context use default
+```
+
+Credentials are stored in `$XDG_CONFIG_HOME/sicli/penpot/config.toml` with
+file mode `0600` and directory mode `0700`. Named contexts live under
+`contexts/NAME/`. Each credential stays bound to its saved instance.
+`penpot auth logout` clears the local credentials for the selected context.
+
+### Manage teams, projects, and files
+
+```sh
+penpot team list --json
+penpot project list
+penpot project create --name 'New project' --team-id TEAM_ID
+penpot file list --project-id PROJECT_ID
+penpot file create --project-id PROJECT_ID --name 'New file' --json
+penpot file get --id FILE_ID
+penpot file get --id FILE_ID --raw > file.json
+penpot file url --id FILE_ID --page-id PAGE_ID
+```
+
+RPC commands require a PAT and work without a browser. Project list and
+create use the default or only team when you omit `--team-id`. Project
+and file commands also support `rename --id ID --name NAME` and
+`delete --id ID`. File get defaults to compact metadata and a page list.
+Use `--raw` for the full file JSON. File create and file URL return a
+workspace URL. All RPC commands support `--json`.
+
+### Run canvas tools
+
+```sh
+penpot bridge start --file-id FILE_ID --wait-timeout 30s
+penpot bridge status --json
 penpot ls
 penpot tool list --json
 penpot inspect execute_code
 penpot tool call TOOL_NAME --args-file args.json --json
-penpot context use default
+penpot bridge stop
 ```
 
-Password login reuses or creates an MCP token and enables MCP on the account.
-For scripted password login, pipe the password to
-`penpot auth login --email EMAIL --password-stdin`. For key login, paste the
-MCP key or full MCP URL from Penpot Integrations at the hidden prompt. You
-can also pipe either form to `penpot auth login --non-interactive`. A full URL
-selects its own instance, and each saved token stays bound to its instance.
+Bridge start opens a separate Chromium profile and waits for Penpot MCP to
+report the target file. It opens the file's first page by default.
+Use `--page-id PAGE_ID` to select a page and wait for that exact page. Each start replaces the
+previous local bridge. Run `penpot bridge stop` to close Chromium and
+remove its temporary profile.
 
-Credentials are stored in `$XDG_CONFIG_HOME/sicli/penpot/config.toml` (mode
-`0600`), with named contexts under `contexts/NAME/`. `auth logout` clears the
-local token. Tools can edit designs when the saved token grants access.
+The bridge uses Chromium installed on your machine, with no Node runtime.
+Use `PENPOT_BROWSER_BIN` to set the executable, or let Penpot find Chromium,
+Chrome, or a cached Playwright browser. The bridge keeps its state at
+`$XDG_CACHE_HOME/sicli/penpot/bridge/state.json`. Status and stop work even
+after you sign out.
 
 ## Paseo Bridge (`paseo-bridge`)
 

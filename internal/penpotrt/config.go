@@ -16,9 +16,11 @@ const defaultBaseURL = "https://penpot.iprtapp.com"
 const streamPath = "/mcp/stream"
 
 type config struct {
-	BaseURL string `toml:"base_url,omitempty"`
-	Email   string `toml:"email,omitempty"`
-	Token   string `toml:"mcp_token,omitempty"`
+	BaseURL       string `toml:"base_url,omitempty"`
+	Email         string `toml:"email,omitempty"`
+	AccessToken   string `toml:"access_token,omitempty"`
+	AccessTokenID string `toml:"access_token_id,omitempty"`
+	Token         string `toml:"mcp_token,omitempty"`
 }
 
 func normalizeBaseURL(raw string) (string, error) {
@@ -95,8 +97,11 @@ func loadConfig(path string) (config, error) {
 	if c.BaseURL != "" {
 		c.BaseURL, err = normalizeBaseURL(c.BaseURL)
 	}
-	if err != nil || (c.Token != "" && c.BaseURL == "") {
+	if err != nil {
 		return config{}, fmt.Errorf("invalid Penpot instance in config")
+	}
+	if c.BaseURL == "" && (c.Token != "" || c.AccessToken != "") {
+		c.BaseURL = defaultBaseURL
 	}
 	return c, nil
 }

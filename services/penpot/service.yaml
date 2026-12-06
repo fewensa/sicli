@@ -7,13 +7,17 @@ implementation:
   command: penpot
   runtime: mcp2cli@0.1.10
 authentication:
-  supported: [password, mcp-key]
+  supported: [password, token, mcp-key]
   query_parameter: userToken
+  rpc_authorization_scheme: Token
   local_commands: [auth login, auth status, auth logout]
 surface:
   source: https://penpot.iprtapp.com/mcp/stream
   transport: streamable_http
   generation: runtime-mcp-discovery
+  rpc_path: /api/rpc/command
 notes:
-  - The local proxy forwards the token to the selected Penpot instance.
+  - Password and personal access token login also configure the MCP key.
+  - The local MCP proxy sends the key to the selected Penpot instance.
+  - The headless canvas bridge uses Chromium over DevTools without Node.
   - Runtime archives support Linux and macOS amd64/arm64.
