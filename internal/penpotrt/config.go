@@ -12,7 +12,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-const defaultBaseURL = "https://penpot.iprtapp.com"
+const defaultBaseURL = "https://design.penpot.app"
 const streamPath = "/mcp/stream"
 
 type config struct {

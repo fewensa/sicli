@@ -4,9 +4,7 @@ package penpotrt
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
-	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -20,7 +18,6 @@ type browserProcess struct {
 
 func startBrowser(binary, profile string) (*browserProcess, error) {
 	cmd := exec.Command(binary, browserArgs(binary, profile)...)
-	cmd.Env = browserEnv(os.Environ(), runtime.GOOS, linuxbrewLib)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	if err := cmd.Start(); err != nil {
 		return nil, fmt.Errorf("could not launch Chromium")

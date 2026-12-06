@@ -374,7 +374,7 @@ func TestKeyLoginAndContexts(t *testing.T) {
 func TestInvalidKeyURLs(t *testing.T) {
 	setupState(t)
 	for _, raw := range []string{
-		"http://remote.test/mcp/stream?userToken=secret-sentinel",
+		"http://remote.example.test/mcp/stream?userToken=secret-sentinel",
 		"https://design.example.test/mcp/stream?userToken=%ZZsecret-sentinel",
 		"https://design.example.test/mcp?userToken=secret-sentinel",
 		"https://design.example.test/mcp/stream?userToken=secret-sentinel&userToken=second",

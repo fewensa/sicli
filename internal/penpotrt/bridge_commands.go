@@ -63,8 +63,6 @@ func runBridge(ctx context.Context, args []string, manager contextflow.Manager, 
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 0 || timeout <= 0 {
 		return fmt.Errorf("invalid Penpot bridge arguments; run penpot bridge --help")
 	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
 	selection := manager.DefaultSelection()
 	dir := filepath.Join(selection.CacheDir, "bridge")
 	var report bridgeReport
@@ -80,13 +78,15 @@ func runBridge(ctx context.Context, args []string, manager contextflow.Manager, 
 		if c.Token == "" {
 			return fmt.Errorf("bridge start requires an MCP key; run penpot auth login to configure full access")
 		}
-		binary, err := browserBinary()
-		if err != nil {
-			return err
-		}
 		if err := manager.Prepare(selection); err != nil {
 			return err
 		}
+		binary, err := browserBinary(ctx, selection.CacheDir)
+		if err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
 		client := newRPCClient(base, c.AccessToken)
 		defer client.http.CloseIdleConnections()
 		target, err := client.resolveWorkspace(ctx, fileID, pageID)
@@ -105,6 +105,8 @@ func runBridge(ctx context.Context, args []string, manager contextflow.Manager, 
 	case "status":
 		report, err = bridgeStatus(ctx, dir)
 	case "stop":
+		ctx, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
 		report, err = stopBridge(ctx, dir)
 	}
 	if err != nil {

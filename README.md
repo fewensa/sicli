@@ -114,11 +114,22 @@ Chromium canvas. Download the `penpot_<version>_<os>_<arch>.tar.gz` archive
 for Linux or macOS (amd64 or arm64), verify it against `checksums.txt`,
 and install `penpot` into `~/.local/bin`. [GitHub Releases](https://github.com/fewensa/sicli/releases)
 
-The default instance is `https://penpot.iprtapp.com`. Use `--base-url` or
-`PENPOT_BASE_URL` to pick an instance at login. Named contexts keep their
-own instance and credentials.
+Named contexts keep their own instance and credentials.
 
 ### Sign in
+
+In a terminal, `penpot auth login` prompts for `Penpot Base URL [<default>]:`
+before asking for credentials in any mode. Press Enter to use the current
+context's saved URL or, for a new context, `https://design.penpot.app`.
+Enter an HTTPS URL for a self-hosted instance, such as
+`https://selfhosted.example.test`. HTTP is allowed for `localhost` and
+`127.0.0.1`.
+
+The URL prompt is skipped when you supply `--base-url` or
+`PENPOT_BASE_URL`, use `--non-interactive` or `--password-stdin`, or pipe
+stdin. In those cases the URL comes from `--base-url`, then
+`PENPOT_BASE_URL`, then the current context's saved URL, then
+`https://design.penpot.app`.
 
 - `penpot auth login` prompts for your email and password. It reuses a
   valid Personal Access Token for the selected instance or creates one with
@@ -129,7 +140,8 @@ own instance and credentials.
   `penpot auth login --mode token --non-interactive`.
 - `penpot auth login --mode key` accepts an MCP key or the full MCP URL
   from Penpot Integrations. `penpot auth login --non-interactive` retains
-  the key-only stdin workflow. A full MCP URL selects its own instance.
+  the key-only stdin workflow. A full MCP URL selects its own instance
+  even if you entered another Base URL. A bare key uses the selected Base URL.
 
 Password and PAT login also set up the MCP key and enable MCP on your
 Penpot account. Existing key-only configs keep working for MCP tools. Use
@@ -185,11 +197,15 @@ Use `--page-id PAGE_ID` to select a page and wait for that exact page. Each star
 previous local bridge. Run `penpot bridge stop` to close Chromium and
 remove its temporary profile.
 
-The bridge uses Chromium installed on your machine, with no Node runtime.
-Use `PENPOT_BROWSER_BIN` to set the executable, or let Penpot find Chromium,
-Chrome, or a cached Playwright browser. The bridge keeps its state at
-`$XDG_CACHE_HOME/sicli/penpot/bridge/state.json`. Status and stop work even
-after you sign out.
+Set `PENPOT_BROWSER_BIN` to use a specific executable. Otherwise the bridge
+looks for Chrome, Chromium, Edge, Brave, or Vivaldi on `PATH`, then checks
+standard macOS application locations. If it finds no system browser, it
+downloads the pinned Chrome for Testing Headless Shell (158.0.8127.107),
+verifies its SHA-256 checksum, and caches it under
+`$XDG_CACHE_HOME/sicli/penpot/browser/` for later starts.
+
+The bridge keeps its state at `$XDG_CACHE_HOME/sicli/penpot/bridge/state.json`.
+Status and stop work even after you sign out.
 
 ## Paseo Bridge (`paseo-bridge`)
 

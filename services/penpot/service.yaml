@@ -8,15 +8,18 @@ implementation:
   runtime: mcp2cli@0.1.10
 authentication:
   supported: [password, token, mcp-key]
+  default_base_url: https://design.penpot.app
   query_parameter: userToken
   rpc_authorization_scheme: Token
   local_commands: [auth login, auth status, auth logout]
 surface:
-  source: https://penpot.iprtapp.com/mcp/stream
+  source: https://design.penpot.app/mcp/stream
   transport: streamable_http
   generation: runtime-mcp-discovery
   rpc_path: /api/rpc/command
 notes:
+  - Terminal login prompts for the Base URL before credentials unless a flag or environment override is set.
+  - Enter accepts the saved context URL or the hosted default. A full MCP URL selects its own instance.
   - Password and personal access token login also configure the MCP key.
   - The local MCP proxy sends the key to the selected Penpot instance.
   - The headless canvas bridge uses Chromium over DevTools without Node.
