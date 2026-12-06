@@ -1,0 +1,18 @@
+id: aityp
+name: Dodo Container Mirror
+status: active
+implementation:
+  type: go-command
+  package: ./cmd/aityp
+  command: aityp
+  transport: embedded-restish-v2.3.0
+  api_description: openapi.json
+  api_description_format: openapi-3.1
+authentication:
+  supported: []
+configuration:
+  base_url: https://docker.aityp.com
+  config_path: $XDG_CONFIG_HOME/sicli/aityp/config.toml
+  environment_override: AITYP_BASE_URL
+safety:
+  write_mode_default: readonly
