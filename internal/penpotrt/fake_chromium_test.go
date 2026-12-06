@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -30,6 +31,14 @@ func TestFakeChromium(t *testing.T) {
 		if value, ok := strings.CutPrefix(arg, "--user-data-dir="); ok {
 			profile = value
 		}
+	}
+	var lock, inherited syscall.Stat_t
+	lockPath := filepath.Join(os.Getenv("XDG_CACHE_HOME"), "sicli", "penpot", "bridge", "daemon.lock")
+	if err := syscall.Stat(lockPath, &lock); err != nil {
+		t.Fatal(err)
+	}
+	if syscall.Fstat(3, &inherited) == nil && inherited.Dev == lock.Dev && inherited.Ino == lock.Ino {
+		t.Fatal("Chromium inherited the bridge daemon lock")
 	}
 	assertMode(t, profile, 0o700)
 	renderer := exec.Command("sh", "-c", `trap '' TERM; exec sleep 600`)

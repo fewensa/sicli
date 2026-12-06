@@ -100,6 +100,7 @@ func runBrowserSupervisor(ctx context.Context, dir, binary string, in io.Reader,
 	if _, err := lock.Stat(); err != nil {
 		return fmt.Errorf("invalid Penpot bridge daemon lock")
 	}
+	syscall.CloseOnExec(int(lock.Fd()))
 	ctx, cancel := signal.NotifyContext(ctx, syscall.SIGTERM)
 	defer cancel()
 	if err := prepareBrowserSupervisor(); err != nil {

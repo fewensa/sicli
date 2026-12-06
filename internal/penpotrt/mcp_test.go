@@ -174,6 +174,27 @@ exit 3
 	}
 }
 
+func TestRuntimeRedactsEscapedSecretsInMixedStderr(t *testing.T) {
+	const pat = "test-pat+secret/encoded"
+	const key = "test-mcp+secret/encoded"
+	script := `#!/bin/sh
+printf '%s\n' 'warning: extra "' 'context " message {"authorization":"Token \u0074est-pat+secret\/encoded","url":"https://loopback.test/mcp/stream?userToken=\u0074est-mcp%2bsecret%2fencoded"}' >&2
+`
+	runtime := filepath.Join(t.TempDir(), "mock-runtime")
+	if err := os.WriteFile(runtime, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var diagnostics bytes.Buffer
+	streams := authflow.IO{Stdout: io.Discard, Stderr: &diagnostics}
+	code, err := runMCP(t.Context(), runtime, t.TempDir(), "https://design.example.test", key, pat, "test", nil, streams)
+	const want = `warning: extra "
+context " message {"authorization":"Token ***","url":"https://loopback.test/mcp/stream?userToken=***"}
+`
+	if code != 0 || err != nil || diagnostics.String() != want {
+		t.Fatal("mixed stderr did not redact both escaped credentials")
+	}
+}
+
 func TestPackagedPenpotMCP(t *testing.T) {
 	binary := os.Getenv("PENPOT_TEST_BINARY")
 	if binary == "" {

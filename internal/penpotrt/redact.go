@@ -49,48 +49,42 @@ func redactJSONStringEscapes(text string, mask func(string) string) string {
 		return text
 	}
 	var out strings.Builder
-	last, start := 0, 0
-	for start < len(text) {
-		quote := strings.IndexByte(text[start:], '"')
-		if quote < 0 {
-			break
-		}
-		start += quote
-		end, escaped := jsonStringEnd(text, start)
-		if end == 0 {
-			break
-		}
-		if escaped {
-			var decoded string
-			if json.Unmarshal([]byte(text[start:end]), &decoded) == nil {
-				if safe := mask(decoded); safe != decoded {
-					out.WriteString(text[last:start])
-					encoded, _ := json.Marshal(safe)
-					out.Write(encoded)
-					last = end
+	last, start := 0, -1
+	escaped := false
+	for i := 0; i < len(text); i++ {
+		switch {
+		case text[i] < ' ':
+			// A JSON string cannot contain a literal control character.
+			start, escaped = -1, false
+		case text[i] == '\\' && start >= 0:
+			escaped = true
+			if i+1 < len(text) && text[i+1] >= ' ' {
+				i++
+			}
+		case text[i] == '"':
+			if start >= 0 && escaped {
+				var decoded string
+				if json.Unmarshal([]byte(text[start:i+1]), &decoded) == nil {
+					if safe := mask(decoded); safe != decoded {
+						out.WriteString(text[last:start])
+						encoded, _ := json.Marshal(safe)
+						out.Write(encoded)
+						last = i + 1
+						start, escaped = -1, false
+						continue
+					}
 				}
 			}
+			// Try each quote as an opening delimiter so an unmatched quote
+			// in prose cannot hide a JSON string later on the same line.
+			start, escaped = i, false
 		}
-		start = end
 	}
 	if last == 0 {
 		return text
 	}
 	out.WriteString(text[last:])
 	return out.String()
-}
-
-func jsonStringEnd(text string, start int) (end int, escaped bool) {
-	for index := start + 1; index < len(text); index++ {
-		switch text[index] {
-		case '"':
-			return index + 1, escaped
-		case '\\':
-			escaped = true
-			index++
-		}
-	}
-	return 0, escaped
 }
 
 func redactToken(token string) func(string) string {
