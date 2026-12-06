@@ -52,6 +52,9 @@ test-penpot:
     "${smoke_env[@]}" "$scratch/penpot" auth status | grep -F 'state: logged_out'
     PENPOT_TEST_BINARY="$scratch/penpot" go test -count=1 ./internal/penpotrt ./cmd/penpot
 
+test-release:
+    go test -count=1 ./internal/releasecheck
+
 test-paseo-bridge:
     go test ./internal/paseobridgert ./cmd/paseo-bridge
 

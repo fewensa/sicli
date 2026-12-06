@@ -22,6 +22,7 @@ import (
 )
 
 const mockKey = "fixture+mcp/key=abc&def"
+const mixedEncoding = "%66ixture%2bmcp%2fkey%3dabc%26%64ef"
 
 func TestProxySessionAndStreaming(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -150,24 +151,24 @@ grep -q 'transport: streamable_http' "$MCP2CLI_CONFIG"
 grep -q 'protocol_version: auto' "$MCP2CLI_CONFIG"
 if grep -Fq '%s' "$MCP2CLI_CONFIG"; then exit 2; fi
 printf 'result: %%s\n' '%s'
-printf 'error: %%s\n' '%s' >&2
+printf 'error: %%s %%s\n' '%s' '%s' >&2
 exit 3
-`, mockKey, mockKey, url.QueryEscape(mockKey))
+`, mockKey, mockKey, url.QueryEscape(mockKey), mixedEncoding)
 	if err := os.WriteFile(runtime, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var out, diagnostics bytes.Buffer
 	streams := authflow.IO{Stdout: &out, Stderr: &diagnostics}
 	code, err := runMCP(t.Context(), runtime, cache, "https://design.example.test", mockKey, "test", []string{"ls"}, streams)
-	if code != 3 || err != nil || out.String() != "result: ***\n" || diagnostics.String() != "error: ***\n" {
+	if code != 3 || err != nil || out.String() != "result: ***\n" || diagnostics.String() != "error: *** ***\n" {
 		t.Fatal("expected runtime config isolation, preserved exit code and redaction in both output streams")
 	}
 	entries, err := os.ReadDir(cache)
 	if len(entries) != 0 || err != nil {
 		t.Fatal("temporary MCP state was not removed")
 	}
-	_, err = runMCP(t.Context(), filepath.Join(cache, mockKey), cache, "https://design.example.test", mockKey, "test", nil, streams)
-	if err == nil || strings.Contains(err.Error(), mockKey) {
+	_, err = runMCP(t.Context(), filepath.Join(cache, mixedEncoding), cache, "https://design.example.test", mockKey, "test", nil, streams)
+	if err == nil || !strings.Contains(err.Error(), "***") || strings.Contains(err.Error(), mixedEncoding) {
 		t.Fatal("expected a redacted command error")
 	}
 }
@@ -177,6 +178,12 @@ func TestPackagedPenpotMCP(t *testing.T) {
 	if binary == "" {
 		t.Skip("run just test-penpot to exercise the packaged runtime")
 	}
+	t.Run("with session", func(t *testing.T) { testPackagedPenpotMCP(t, binary, "mock-session") })
+	t.Run("stateless", func(t *testing.T) { testPackagedPenpotMCP(t, binary, "") })
+}
+
+func testPackagedPenpotMCP(t *testing.T, binary, sessionID string) {
+	t.Helper()
 	setupState(t)
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +214,7 @@ func TestPackagedPenpotMCP(t *testing.T) {
 			return
 		}
 		if req.Method != "initialize" && req.Method != "server/discover" &&
-			(r.Header.Get("Mcp-Session-Id") != "mock-session" || r.Header.Get("Mcp-Protocol-Version") != "2025-11-25") {
+			(r.Header.Get("Mcp-Session-Id") != sessionID || r.Header.Get("Mcp-Protocol-Version") != "2025-11-25") {
 			t.Errorf("%s missing negotiated session or protocol header", req.Method)
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -217,7 +224,9 @@ func TestPackagedPenpotMCP(t *testing.T) {
 			fmt.Fprintf(w, `{"jsonrpc":"2.0","id":%s,"error":{"code":-32601,"message":"method not found"}}`, req.ID)
 			return
 		case "initialize":
-			w.Header().Set("Mcp-Session-Id", "mock-session")
+			if sessionID != "" {
+				w.Header().Set("Mcp-Session-Id", sessionID)
+			}
 			result = `{"protocolVersion":"2025-11-25","capabilities":{"tools":{}},"serverInfo":{"name":"Mock Penpot","version":"2.19.5"}}`
 		case "notifications/initialized":
 			w.WriteHeader(http.StatusAccepted)
@@ -234,7 +243,7 @@ func TestPackagedPenpotMCP(t *testing.T) {
 			}
 			calls.Add(1)
 			w.Header().Set("Content-Type", "text/event-stream")
-			fmt.Fprintf(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":%q}]}}\n\n", req.ID, "mock changed "+mockKey)
+			fmt.Fprintf(w, "event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":%q}]}}\n\n", req.ID, "mock changed "+mockKey+" "+mixedEncoding)
 			w.(http.Flusher).Flush()
 			return
 		default:
@@ -254,7 +263,7 @@ func TestPackagedPenpotMCP(t *testing.T) {
 		cmd.Stdin = strings.NewReader(stdin)
 		raw, err := cmd.CombinedOutput()
 		out := string(raw)
-		if strings.Contains(out, mockKey) || strings.Contains(out, url.QueryEscape(mockKey)) {
+		if strings.Contains(out, mockKey) || strings.Contains(out, url.QueryEscape(mockKey)) || strings.Contains(out, mixedEncoding) {
 			t.Fatal("packaged command leaked the MCP token")
 		}
 		if err != nil || !strings.Contains(out, want) {
@@ -271,14 +280,14 @@ func TestPackagedPenpotMCP(t *testing.T) {
 	}
 	run("", "execute_code", "ls")
 	run("", "code", "inspect", "execute_code")
-	run("", "mock changed ***", "execute_code", "--code", "mock design change", "--json")
+	run("", "mock changed *** ***", "execute_code", "--code", "mock design change", "--json")
 	payload := `{"code":"mock design change"}`
-	run("", "mock changed ***", "tool", "call", "execute_code", "--args-json", payload, "--json")
+	run("", "mock changed *** ***", "tool", "call", "execute_code", "--args-json", payload, "--json")
 	argsFile := filepath.Join(t.TempDir(), "args.json")
 	if err := os.WriteFile(argsFile, []byte(payload), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	run("", "mock changed ***", "tool", "call", "execute_code", "--args-file", argsFile, "--json")
+	run("", "mock changed *** ***", "tool", "call", "execute_code", "--args-file", argsFile, "--json")
 	if calls.Load() != 3 {
 		t.Fatalf("expected one mock write per invocation, got %d calls", calls.Load())
 	}

@@ -39,3 +39,6 @@ jobs:
 
       - name: Verify packaged Penpot CLI
         run: just test-penpot
+
+      - name: Verify release matrix and checksums
+        run: just test-release

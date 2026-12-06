@@ -164,6 +164,7 @@ just test-hast
 just test-openpencil
 just test-penpot
 just test-paseo-bridge
+just test-release
 just build-hast
 ```
 
