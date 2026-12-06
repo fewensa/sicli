@@ -6,9 +6,13 @@ import (
 	"context"
 	"fmt"
 	"io"
+
+	"github.com/fewensa/sicli/internal/authflow"
 )
 
 func runBridgeDaemon(context.Context, io.Reader) {}
+
+func runBridgeBrowserCommand(context.Context, string, string, authflow.IO) {}
 
 func startBridge(context.Context, bridgeLaunch) (bridgeReport, error) {
 	return bridgeReport{}, fmt.Errorf("Penpot bridge is available on Linux and macOS")

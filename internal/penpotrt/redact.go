@@ -28,12 +28,69 @@ func tokenRedactor(tokens ...string) func(string) string {
 			masks = append(masks, redactToken(token))
 		}
 	}
-	return func(text string) string {
-		for _, mask := range masks {
-			text = mask(text)
+	mask := func(text string) string {
+		for _, replace := range masks {
+			text = replace(text)
 		}
 		return text
 	}
+	return func(text string) string {
+		if len(masks) == 0 {
+			return text
+		}
+		return mask(redactJSONStringEscapes(text, mask))
+	}
+}
+
+// Decode escaped JSON strings before checking them, and preserve the original
+// bytes of every string untouched by redaction (including in --raw output).
+func redactJSONStringEscapes(text string, mask func(string) string) string {
+	if !strings.Contains(text, "\\") {
+		return text
+	}
+	var out strings.Builder
+	last, start := 0, 0
+	for start < len(text) {
+		quote := strings.IndexByte(text[start:], '"')
+		if quote < 0 {
+			break
+		}
+		start += quote
+		end, escaped := jsonStringEnd(text, start)
+		if end == 0 {
+			break
+		}
+		if escaped {
+			var decoded string
+			if json.Unmarshal([]byte(text[start:end]), &decoded) == nil {
+				if safe := mask(decoded); safe != decoded {
+					out.WriteString(text[last:start])
+					encoded, _ := json.Marshal(safe)
+					out.Write(encoded)
+					last = end
+				}
+			}
+		}
+		start = end
+	}
+	if last == 0 {
+		return text
+	}
+	out.WriteString(text[last:])
+	return out.String()
+}
+
+func jsonStringEnd(text string, start int) (end int, escaped bool) {
+	for index := start + 1; index < len(text); index++ {
+		switch text[index] {
+		case '"':
+			return index + 1, escaped
+		case '\\':
+			escaped = true
+			index++
+		}
+	}
+	return 0, escaped
 }
 
 func redactToken(token string) func(string) string {

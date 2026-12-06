@@ -29,7 +29,17 @@ func TestBridgeLifecycle(t *testing.T) {
 	dir := setupState(t)
 	scratch := t.TempDir()
 	t.Setenv("TMPDIR", scratch)
-	base := startMockCanvas(t)
+	var redirected atomic.Int32
+	crossOrigin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/destination" || r.Header.Get("Authorization") != "" {
+			t.Error("cross-origin redirect received credentials or the wrong path")
+		}
+		redirected.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(crossOrigin.Close)
+	redirectURL := crossOrigin.URL + "/api/destination"
+	base := startMockCanvas(t, redirectURL)
 	writeTestConfig(t, dir, config{BaseURL: base.URL, AccessToken: rpcTestPAT, Token: rpcTestKey})
 	browser := filepath.Join(scratch, "chrome-headless-shell")
 	testBinary, err := os.Executable()
@@ -43,6 +53,7 @@ func TestBridgeLifecycle(t *testing.T) {
 	}
 	t.Setenv("PENPOT_BROWSER_BIN", browser)
 	t.Setenv("PENPOT_FAKE_BASE", base.URL)
+	t.Setenv("PENPOT_FAKE_REDIRECT", redirectURL)
 	marker := filepath.Join(scratch, "renderer")
 	t.Setenv("PENPOT_FAKE_MARKER", marker)
 
@@ -107,6 +118,9 @@ func TestBridgeLifecycle(t *testing.T) {
 		first.WorkspaceURL != workspaceURL(base.URL, "team", "project", "file", "page") {
 		t.Fatalf("unexpected bridge start report: %+v", first)
 	}
+	if redirected.Load() == 0 {
+		t.Fatal("mock Chromium did not visit the cross-origin redirect destination")
+	}
 	assertMode(t, stateDir, 0o700)
 	assertMode(t, statePath, 0o600)
 	pid, profile := renderer()
@@ -152,14 +166,30 @@ func TestBridgeLifecycle(t *testing.T) {
 	if got := readReport(run(0, "bridge", "status", "--json")); got.State != "stopped" {
 		t.Fatal("status reported running after Chromium exited")
 	}
+	crash := readReport(run(0, "bridge", "start", "--file-id", "file", "--wait-timeout", "6s", "--json"))
+	pid, profile = renderer()
+	if err := syscall.Kill(crash.PID, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	if got := readReport(run(0, "bridge", "stop", "--json")); got.State != "stopped" {
+		t.Fatal("stop did not recover from the daemon crash")
+	}
+	assertGone(pid, profile)
+	if _, err := os.Stat(statePath); !os.IsNotExist(err) {
+		t.Fatal("daemon crash left stale bridge state")
+	}
 }
 
-func startMockCanvas(t *testing.T) *httptest.Server {
+func startMockCanvas(t *testing.T, redirectURL string) *httptest.Server {
 	t.Helper()
 	var target atomic.Pointer[workspace]
 	var count atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/redirect":
+			checkPAT(t, r, rpcTestPAT)
+			http.Redirect(w, r, redirectURL, http.StatusFound)
+			return
 		case "/navigated":
 			fileID, pageID := r.URL.Query().Get("file-id"), r.URL.Query().Get("page-id")
 			target.Store(&workspace{FileID: fileID, PageID: pageID})

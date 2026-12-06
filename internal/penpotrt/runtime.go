@@ -52,6 +52,10 @@ func run(ctx context.Context, argv []string, version, commit string, streams aut
 		runBridgeDaemon(ctx, streams.Stdin)
 		return 0, nil
 	}
+	if len(argv) == 4 && argv[1] == bridgeBrowserCommand {
+		runBridgeBrowserCommand(ctx, argv[2], argv[3], streams)
+		return 0, nil
+	}
 	override, args, err := extractBaseURL(argv)
 	if err != nil {
 		return 1, err

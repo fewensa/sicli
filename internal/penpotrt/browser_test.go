@@ -44,6 +44,10 @@ func TestBrowserDiscovery(t *testing.T) {
 	if _, err := findBrowser("missing", home, "linux", exec.LookPath); err == nil {
 		t.Fatal("invalid override should produce an error")
 	}
+	macCache := write(filepath.Join(home, "Library/Caches/ms-playwright/chromium-201/chrome-mac-arm64",
+		"Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"))
+	t.Setenv("PATH", t.TempDir())
+	assertBrowser("", "darwin", exec.LookPath, macCache)
 	mac := "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 	assertBrowser("", "darwin", func(name string) (string, error) {
 		if name == mac {
@@ -84,11 +88,12 @@ func TestBrowserFlagsAndLibraryPath(t *testing.T) {
 }
 
 func TestBrowserAuthURL(t *testing.T) {
-	const base = "https://design.example.test:8443/penpot"
+	const rawBase = "https://design.example.test:8443/penpot"
+	base, _ := url.Parse(rawBase)
 	for _, target := range []string{
-		base + "/api/rpc/command/get-profile",
-		base + "/assets/img?id=asset",
-		base + "/api/",
+		rawBase + "/api/rpc/command/get-profile",
+		rawBase + "/assets/img?id=asset",
+		rawBase + "/api/",
 	} {
 		if !browserAuthURL(base, target) {
 			t.Errorf("missing injection for %s", target)
@@ -100,13 +105,13 @@ func TestBrowserAuthURL(t *testing.T) {
 		"https://design.example.test/penpot/api/profile",
 		"https://design.example.test:8443/api/profile",
 		"https://design.example.test:8443.evil/penpot/api/profile",
-		base + "/api",
-		base + "/assets",
-		base + "/api-v2/request",
-		base + "/assets-backup/image",
-		base + "/api/%2e%2e/profile",
-		base + "/api/foo%5c..%5c..%5cprofile",
-		base + "/workspace?asset=/api/profile",
+		rawBase + "/api",
+		rawBase + "/assets",
+		rawBase + "/api-v2/request",
+		rawBase + "/assets-backup/image",
+		rawBase + "/api/%2e%2e/profile",
+		rawBase + "/api/foo%5c..%5c..%5cprofile",
+		rawBase + "/workspace?asset=/api/profile",
 	} {
 		if browserAuthURL(base, target) {
 			t.Errorf("unexpected injection for %s", target)
@@ -127,5 +132,30 @@ func TestRedactsBothTokensWithEquivalentEncodings(t *testing.T) {
 	want := "Authorization: Token ***\nuserToken=***\naccess_token=***\nmcp_token=***"
 	if got != want {
 		t.Fatal("unexpected credential redaction")
+	}
+}
+
+func TestBrowserDefaultPort(t *testing.T) {
+	for _, raw := range []string{"https://design.example.test:443/penpot", "https://design.example.test/penpot"} {
+		base, _ := url.Parse(raw)
+		if got := browserFetchPattern(base); got != "https://design.example.test/penpot/*" {
+			t.Fatalf("Fetch pattern = %q", got)
+		}
+		for _, target := range []string{
+			"https://design.example.test/penpot/api/profile",
+			"https://design.example.test:443/penpot/assets/image",
+		} {
+			if !browserAuthURL(base, target) {
+				t.Fatalf("default port did not match %s", target)
+			}
+		}
+		for _, target := range []string{
+			"https://design.example.test:444/penpot/api/profile",
+			"https://design.example.test./penpot/api/profile",
+		} {
+			if browserAuthURL(base, target) {
+				t.Fatalf("different origin matched %s", target)
+			}
+		}
 	}
 }

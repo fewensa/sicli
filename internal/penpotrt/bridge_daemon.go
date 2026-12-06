@@ -50,19 +50,7 @@ func serveBridge(ctx context.Context, launch bridgeLaunch, ready func(error)) er
 		return err
 	}
 	defer lock.Close()
-	if err := prepareBrowserSupervisor(); err != nil {
-		return fmt.Errorf("could not prepare Chromium process supervision")
-	}
-	temp := os.TempDir()
-	if len(temp) > 68 {
-		temp = "/tmp"
-	}
-	profile, err := os.MkdirTemp(temp, "sicli-penpot-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(profile)
-	browser, err := startBrowser(launch.Browser, profile)
+	browser, err := startBrowserSupervisor(startup, lock, launch.Dir, launch.Browser)
 	if err != nil {
 		return err
 	}
@@ -80,7 +68,7 @@ func serveBridge(ctx context.Context, launch bridgeLaunch, ready func(error)) er
 	transport := &http.Transport{}
 	defer transport.CloseIdleConnections()
 	local := &http.Client{Transport: transport, CheckRedirect: rejectRedirect}
-	endpoint, err := waitDevTools(startup, profile, local)
+	endpoint, err := waitDevTools(startup, browser.Profile, local)
 	if err != nil {
 		return err
 	}
@@ -108,7 +96,7 @@ func serveBridge(ctx context.Context, launch bridgeLaunch, ready func(error)) er
 	if reported.PageID != "" {
 		launch.Target.PageID = reported.PageID
 	}
-	control, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(profile, "control"), Net: "unix"})
+	control, err := net.ListenUnix("unix", &net.UnixAddr{Name: filepath.Join(browser.Profile, "control"), Net: "unix"})
 	if err != nil {
 		return err
 	}
@@ -116,12 +104,13 @@ func serveBridge(ctx context.Context, launch bridgeLaunch, ready func(error)) er
 	started := time.Now().UTC()
 	state := bridgeState{
 		bridgeReport: bridgeReport{State: "running", PID: os.Getpid(), workspace: launch.Target, StartedAt: &started},
-		BrowserPID:   browser.pid,
+		BrowserPID:   browser.PID,
 		Control:      control.Addr().String(),
 	}
 	if err := saveBridgeState(launch.Dir, state); err != nil {
 		return err
 	}
+	defer os.Remove(filepath.Join(launch.Dir, "state.json"))
 
 	stop := make(chan net.Conn, 1)
 	go serveBridgeControl(ctx, control, stop)
@@ -135,7 +124,6 @@ func serveBridge(ctx context.Context, launch bridgeLaunch, ready func(error)) er
 	cancel()
 	_ = control.Close()
 	browser.stop()
-	_ = os.RemoveAll(profile)
 	_ = os.Remove(filepath.Join(launch.Dir, "state.json"))
 	if requester != nil {
 		_, _ = requester.Write([]byte{'y'})

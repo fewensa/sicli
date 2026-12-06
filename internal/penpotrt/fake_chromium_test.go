@@ -94,6 +94,7 @@ func handleFakeDevTools(t *testing.T, w http.ResponseWriter, r *http.Request, ba
 		t.Error("missing Page.navigate command")
 		return
 	}
+	redirect := os.Getenv("PENPOT_FAKE_REDIRECT")
 	routes := []struct {
 		url  string
 		auth bool
@@ -103,6 +104,8 @@ func handleFakeDevTools(t *testing.T, w http.ResponseWriter, r *http.Request, ba
 		{base + "/workspace", false},
 		{"https://fonts.googleapis.com/api/font", false},
 		{base + ".invalid/api/foo", false},
+		{base + "/api/redirect", true},
+		{redirect, false},
 	}
 	for i, route := range routes {
 		id := strconv.Itoa(i + 1)
@@ -131,6 +134,9 @@ func handleFakeDevTools(t *testing.T, w http.ResponseWriter, r *http.Request, ba
 			t.Error("interceptor changed headers for an out-of-scope request")
 			return
 		}
+		if route.url == redirect || route.url == base+"/api/redirect" {
+			checkMockRedirect(t, route.url, redirect, params.Headers)
+		}
 		if !reply(continued.ID) {
 			return
 		}
@@ -148,5 +154,34 @@ func handleFakeDevTools(t *testing.T, w http.ResponseWriter, r *http.Request, ba
 	resp.Body.Close()
 	if reply(navigate.ID) {
 		_, _ = read()
+	}
+}
+
+func checkMockRedirect(t *testing.T, target, redirect string, headers []cdpHeader) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, target, nil)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	for _, header := range headers {
+		req.Header.Add(header.Name, header.Value)
+	}
+	// The mock emits a separate paused request for each hop. CDP header
+	// overrides apply to the individual request, without following a redirect.
+	client := &http.Client{Timeout: time.Second, CheckRedirect: rejectRedirect}
+	defer client.CloseIdleConnections()
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	defer resp.Body.Close()
+	if target == redirect {
+		if resp.StatusCode != http.StatusNoContent {
+			t.Error("mock redirect destination did not respond")
+		}
+	} else if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != redirect {
+		t.Error("mock same-origin request did not return the redirect")
 	}
 }

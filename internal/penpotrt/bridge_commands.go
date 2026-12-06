@@ -12,7 +12,10 @@ import (
 	"github.com/fewensa/sicli/internal/contextflow"
 )
 
-const bridgeDaemonCommand = "__bridge-daemon"
+const (
+	bridgeDaemonCommand  = "__bridge-daemon"
+	bridgeBrowserCommand = "__bridge-browser"
+)
 
 const bridgeHelp = `Usage:
   penpot bridge start --file-id ID [--page-id ID] [--wait-timeout 30s] [--json]

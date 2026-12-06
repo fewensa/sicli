@@ -167,17 +167,19 @@ func TestRPCRedactsBothCredentials(t *testing.T) {
 	dir := setupState(t)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		checkPAT(t, r, rpcTestPAT)
-		json.NewEncoder(w).Encode(map[string]any{
-			"id":            "file",
-			"authorization": "Token " + rpcTestPAT,
-			"url":           "https://example.test/mcp/stream?userToken=" + url.QueryEscape(rpcTestKey),
-			"encoded_pat":   "test-pat%2bsecret%2fencoded",
-		})
+		query := url.QueryEscape(rpcTestKey)
+		fmt.Fprintf(w, ` {"authorization":"Token %s","url":"https://example.test/mcp/stream?userToken=%s",
+			"encoded_pat":"test-pat%%2bsecret%%2fencoded",
+			"alternate_pat":"Token \u0074est-pat+secret\/encoded","alternate_key":"\u0074%s","plain":"\u0061"} `,
+			rpcTestPAT, query, query[1:])
 	}))
 	defer server.Close()
 	writeTestConfig(t, dir, config{BaseURL: server.URL, AccessToken: rpcTestPAT, Token: rpcTestKey})
 	out := runCLI(t, "", 0, "file", "get", "--id", "file", "--raw", "--json")
-	if !json.Valid([]byte(out)) || strings.Count(out, "***") != 3 || strings.Contains(out, "encoded") && strings.Contains(out, "secret") {
-		t.Fatal("raw file output leaked a credential or did not retain valid JSON")
+	if !json.Valid([]byte(out)) || strings.Count(out, "***") != 5 || strings.Contains(out, "secret") {
+		t.Fatal("raw file output leaked an escaped credential or did not retain valid JSON")
+	}
+	if !strings.Contains(out, `"plain":"\u0061"`) {
+		t.Fatal("raw output altered an unrelated string encoding")
 	}
 }

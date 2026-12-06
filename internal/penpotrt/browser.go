@@ -51,20 +51,30 @@ func findBrowser(override, home, goos string, lookup func(string) (string, error
 		if home == "" {
 			break
 		}
-		root := filepath.Join(home, cache)
-		for _, pattern := range []string{
-			"chromium_headless_shell-*/chrome-headless-shell-*/chrome-headless-shell",
-			"chromium-*/chrome-*/chrome",
-		} {
-			// Escape the cache path from Glob syntax before appending the pattern.
-			escapedRoot := strings.NewReplacer("[", "[[]", "*", "[*]", "?", "[?]").Replace(root)
-			matches, _ := filepath.Glob(filepath.Join(escapedRoot, pattern))
-			for _, path := range matches {
-				versionDir := filepath.Base(filepath.Dir(filepath.Dir(path)))
-				_, revision, _ := strings.Cut(versionDir, "-")
-				version, err := strconv.Atoi(revision)
-				if err == nil {
-					candidates = append(candidates, candidate{path, version, strings.HasPrefix(versionDir, "chromium_headless_shell-")})
+		root := escapeGlob(filepath.Join(home, cache))
+		revisions, _ := filepath.Glob(filepath.Join(root, "chromium*-*"))
+		for _, revisionDir := range revisions {
+			family, revision, _ := strings.Cut(filepath.Base(revisionDir), "-")
+			version, err := strconv.Atoi(revision)
+			if err != nil {
+				continue
+			}
+			var patterns []string
+			switch family {
+			case "chromium_headless_shell":
+				patterns = []string{"chrome-headless-shell-*/chrome-headless-shell"}
+			case "chromium":
+				patterns = []string{"chrome-*/chrome"}
+				if goos == "darwin" {
+					patterns = append(patterns,
+						"chrome-*/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+						"chrome-*/Chromium.app/Contents/MacOS/Chromium")
+				}
+			}
+			for _, pattern := range patterns {
+				matches, _ := filepath.Glob(filepath.Join(escapeGlob(revisionDir), pattern))
+				for _, path := range matches {
+					candidates = append(candidates, candidate{path, version, family == "chromium_headless_shell"})
 				}
 			}
 		}
@@ -82,6 +92,10 @@ func findBrowser(override, home, goos string, lookup func(string) (string, error
 		}
 	}
 	return "", fmt.Errorf("no Chromium browser found; set PENPOT_BROWSER_BIN or install Chromium")
+}
+
+func escapeGlob(path string) string {
+	return strings.NewReplacer("[", "[[]", "*", "[*]", "?", "[?]").Replace(path)
 }
 
 func browserArgs(binary, profile string) []string {

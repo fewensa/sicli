@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,7 +19,7 @@ import (
 
 type devTools struct {
 	conn  *websocket.Conn
-	base  string
+	base  *url.URL
 	token string
 	id    int
 }
@@ -48,7 +50,7 @@ type continueRequest struct {
 	Headers   []cdpHeader `json:"headers,omitempty"`
 }
 
-func (p pausedRequest) continuation(base, token string) continueRequest {
+func (p pausedRequest) continuation(base *url.URL, token string) continueRequest {
 	continuation := continueRequest{RequestID: p.RequestID}
 	if !browserAuthURL(base, p.Request.URL) {
 		return continuation
@@ -65,25 +67,64 @@ func (p pausedRequest) continuation(base, token string) continueRequest {
 	return continuation
 }
 
-func browserAuthURL(base, target string) bool {
-	if !strings.HasPrefix(target, base+"/api/") && !strings.HasPrefix(target, base+"/assets/") {
+func browserAuthURL(base *url.URL, target string) bool {
+	u, err := url.Parse(target)
+	if err != nil || u.User != nil || u.Scheme != base.Scheme ||
+		!strings.EqualFold(u.Hostname(), base.Hostname()) || effectivePort(u) != effectivePort(base) {
 		return false
 	}
-	u, err := url.Parse(target)
-	if err != nil || u.User != nil || strings.Contains(u.Path, "\\") {
+	basePath := base.EscapedPath()
+	requestPath := u.EscapedPath()
+	if !strings.HasPrefix(requestPath, basePath+"/api/") && !strings.HasPrefix(requestPath, basePath+"/assets/") {
 		return false
 	}
 	// Reject ambiguous paths that could resolve outside the allowed prefixes.
-	return strings.TrimSuffix(u.Path, "/") == path.Clean(u.Path)
+	return !strings.Contains(u.Path, "\\") && strings.TrimSuffix(u.Path, "/") == path.Clean(u.Path)
+}
+
+func defaultPort(scheme string) string {
+	if scheme == "https" {
+		return "443"
+	}
+	return "80"
+}
+
+func effectivePort(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		return defaultPort(u.Scheme)
+	}
+	if value, err := strconv.ParseUint(port, 10, 16); err == nil {
+		return strconv.FormatUint(value, 10)
+	}
+	return port
+}
+
+func browserFetchPattern(base *url.URL) string {
+	pattern := *base
+	host, port := strings.ToLower(base.Hostname()), effectivePort(base)
+	switch {
+	case port != defaultPort(base.Scheme):
+		pattern.Host = net.JoinHostPort(host, port)
+	case strings.Contains(host, ":"):
+		pattern.Host = "[" + host + "]"
+	default:
+		pattern.Host = host
+	}
+	return pattern.String() + "/*"
 }
 
 func openDevTools(ctx context.Context, endpoint, base, token string, client *http.Client) (*devTools, error) {
+	origin, err := url.Parse(base)
+	if err != nil || origin.Hostname() == "" {
+		return nil, fmt.Errorf("invalid Penpot DevTools origin")
+	}
 	conn, _, err := websocket.Dial(ctx, endpoint, &websocket.DialOptions{HTTPClient: client})
 	if err != nil {
 		return nil, fmt.Errorf("could not connect to Chromium DevTools")
 	}
 	conn.SetReadLimit(8 << 20)
-	return &devTools{conn: conn, base: base, token: token}, nil
+	return &devTools{conn: conn, base: origin, token: token}, nil
 }
 
 func (d *devTools) send(ctx context.Context, command string, params any) (int, error) {
@@ -139,7 +180,7 @@ func (d *devTools) call(ctx context.Context, command string, params, result any)
 
 func (d *devTools) navigate(ctx context.Context, target string) error {
 	if err := d.call(ctx, "Fetch.enable", map[string]any{
-		"patterns": []map[string]string{{"urlPattern": d.base + "/*"}},
+		"patterns": []map[string]string{{"urlPattern": browserFetchPattern(d.base)}},
 	}, nil); err != nil {
 		return err
 	}
