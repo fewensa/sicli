@@ -100,14 +100,23 @@ func TestBridgeLifecycle(t *testing.T) {
 	assertGone := func(pid int, profile string) {
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
-		for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+		for {
+			rendererGone := errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+			_, err := os.Stat(profile)
+			profileGone := os.IsNotExist(err)
+			if rendererGone && profileGone {
+				return
+			}
+			if time.Now().After(deadline) {
+				if !rendererGone {
+					t.Errorf("renderer %d survived bridge shutdown", pid)
+				}
+				if !profileGone {
+					t.Error("Chromium profile was not removed")
+				}
+				return
+			}
 			time.Sleep(25 * time.Millisecond)
-		}
-		if !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
-			t.Errorf("renderer %d survived bridge shutdown", pid)
-		}
-		if _, err := os.Stat(profile); !os.IsNotExist(err) {
-			t.Error("Chromium profile was not removed")
 		}
 	}
 	if got := readReport(run(0, "bridge", "status", "--json")); got.State != "stopped" {
