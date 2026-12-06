@@ -3,10 +3,8 @@ package penpotrt
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,7 +13,7 @@ import (
 	"github.com/fewensa/sicli/internal/authflow"
 )
 
-func runMCP(ctx context.Context, runtime, cache, base, token, version string, args []string, streams authflow.IO) (int, error) {
+func runMCP(ctx context.Context, runtime, cache, base, token, accessToken, version string, args []string, streams authflow.IO) (int, error) {
 	if err := checkRuntimeArgs(args); err != nil {
 		return 1, err
 	}
@@ -39,7 +37,7 @@ func runMCP(ctx context.Context, runtime, cache, base, token, version string, ar
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	runErr := cmd.Run()
 
-	redact := tokenRedactor(token)
+	redact := tokenRedactor(accessToken, token)
 	fmt.Fprint(streams.Stdout, redact(stdout.String()))
 	fmt.Fprint(streams.Stderr, redact(stderr.String()))
 	var exit *exec.ExitError
@@ -50,67 +48,6 @@ func runMCP(ctx context.Context, runtime, cache, base, token, version string, ar
 		return 1, errors.New(redact(runErr.Error()))
 	}
 	return 0, nil
-}
-
-func tokenRedactor(token string) func(string) string {
-	escaped, _ := json.Marshal(token)
-	literal := strings.NewReplacer(token, "***", string(escaped[1:len(escaped)-1]), "***")
-	return func(text string) string {
-		plusAsSpace := strings.Contains(token, " ")
-		if !strings.Contains(text, "%") && !(plusAsSpace && strings.Contains(text, "+")) {
-			return literal.Replace(text)
-		}
-		var out strings.Builder
-		last := 0
-		for i := 0; i < len(text); {
-			c := text[i]
-			if c != '%' && c != token[0] && !(c == '+' && plusAsSpace) {
-				i++
-				continue
-			}
-			n := encodedTokenLength(text[i:], token)
-			if n == 0 {
-				i++
-				continue
-			}
-			out.WriteString(literal.Replace(text[last:i]))
-			out.WriteString("***")
-			i += n
-			last = i
-		}
-		out.WriteString(literal.Replace(text[last:]))
-		return out.String()
-	}
-}
-
-// encodedTokenLength compares the token with a URL-encoded string prefix
-// without decoding or changing the rest of the output.
-func encodedTokenLength(text, token string) int {
-	if strings.HasPrefix(text, token) {
-		return len(token)
-	}
-	offset := 0
-	for i := 0; i < len(token); i++ {
-		if offset >= len(text) {
-			return 0
-		}
-		c := text[offset]
-		offset++
-		switch {
-		case c == '%' && offset+2 <= len(text):
-			decoded, err := url.PathUnescape(text[offset-1 : offset+2])
-			if err == nil {
-				c = decoded[0]
-				offset += 2
-			}
-		case c == '+' && token[i] == ' ':
-			c = ' '
-		}
-		if c != token[i] {
-			return 0
-		}
-	}
-	return offset
 }
 
 func checkRuntimeArgs(args []string) error {

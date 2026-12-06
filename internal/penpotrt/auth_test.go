@@ -54,63 +54,61 @@ func TestPasswordLogin(t *testing.T) {
 	const email = "mock@example.test"
 	const password = " fake-password "
 	const session = "fake-session-cookie"
-	const oldToken = "existing-fake-mcp-key"
-	const newToken = "created-fake-mcp-key"
-	for _, reuse := range []bool{true, false} {
-		t.Run(fmt.Sprintf("reuse=%v", reuse), func(t *testing.T) {
+	const oldPAT = "existing-fake-pat"
+	const newPAT = "created-fake-pat"
+	const oldKey = "existing-fake-mcp-key"
+	const newKey = "created-fake-mcp-key"
+	for _, tc := range []struct {
+		name     string
+		savedPAT bool
+		validPAT bool
+		reuseMCP bool
+	}{
+		{name: "mint both"},
+		{name: "reuse both", savedPAT: true, validPAT: true, reuseMCP: true},
+		{name: "replace invalid PAT", savedPAT: true, reuseMCP: true},
+		{name: "reuse PAT and mint MCP", savedPAT: true, validPAT: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			configDir := setupState(t)
-			token := newToken
-			if reuse {
-				token = oldToken
-			}
 			var calls []string
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				command, ok := strings.CutPrefix(r.URL.Path, "/api/rpc/command/")
-				if !ok || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Accept") != "application/json" {
-					t.Error("unexpected RPC route, method, or headers")
-				}
+				command, body := readRPCRequest(t, r)
 				calls = append(calls, command)
-				if command != "login-with-password" {
+				if command == "get-profile" {
+					checkPAT(t, r, oldPAT)
+				} else if command != "login-with-password" {
 					cookie, err := r.Cookie("auth-token")
-					if err != nil || cookie.Value != session {
-						t.Error("missing auth-token cookie")
+					if err != nil || cookie.Value != session || r.Header.Get("Authorization") != "" {
+						t.Error("expected only the temporary session cookie")
 					}
 				}
-				var body map[string]any
-				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-					t.Error(err)
-					http.Error(w, "invalid JSON", http.StatusBadRequest)
-					return
-				}
-				w.Header().Set("Content-Type", "application/json")
 				switch command {
 				case "login-with-password":
-					if !reflect.DeepEqual(body, map[string]any{"email": email, "password": password}) {
-						t.Error("incorrect password login body")
-					}
+					checkBody(t, body, map[string]any{"email": email, "password": password})
 					http.SetCookie(w, &http.Cookie{Name: "other-cookie", Value: "ignore"})
 					http.SetCookie(w, &http.Cookie{Name: "auth-token", Value: session, HttpOnly: true})
 					fmt.Fprint(w, "{}")
+				case "get-profile":
+					checkBody(t, body, map[string]any{})
+					if tc.validPAT {
+						fmt.Fprintf(w, `{"email":%q,"id":"profile"}`, email)
+					} else {
+						fmt.Fprint(w, `{"id":"00000000-0000-0000-0000-000000000000"}`)
+					}
 				case "get-access-tokens":
-					if len(body) != 0 {
-						t.Error("get-access-tokens body must be empty")
-					}
-					past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
-					fmt.Fprintf(w, `[{"type":"personal","token":"other"},{"type":"mcp","token":""},{"type":"mcp","token":"expired","expiresAt":%q}`, past)
-					if reuse {
-						future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
-						fmt.Fprintf(w, `,{"type":"mcp","token":%q,"expiresAt":%q}`, oldToken, future)
-					}
-					fmt.Fprint(w, "]")
+					checkBody(t, body, map[string]any{})
+					writeMockTokens(w, tc.reuseMCP, oldKey)
 				case "create-access-token":
-					if !reflect.DeepEqual(body, map[string]any{"name": "MCP", "type": "mcp"}) {
-						t.Error("incorrect token creation body")
+					if body["type"] == "mcp" {
+						checkBody(t, body, map[string]any{"name": "MCP", "type": "mcp"})
+						fmt.Fprintf(w, `{"type":"mcp","token":%q}`, newKey)
+					} else {
+						checkBody(t, body, map[string]any{"name": "sicli-penpot"})
+						fmt.Fprintf(w, `{"id":"new-pat-id","token":%q}`, newPAT)
 					}
-					fmt.Fprintf(w, `{"type":"mcp","token":%q}`, newToken)
 				case "update-profile-props":
-					if !reflect.DeepEqual(body, map[string]any{"props": map[string]any{"mcpEnabled": true}}) {
-						t.Error("incorrect MCP enable body")
-					}
+					checkBody(t, body, map[string]any{"props": map[string]any{"mcpEnabled": true}})
 					w.WriteHeader(http.StatusNoContent)
 				default:
 					t.Errorf("unexpected RPC command %q", command)
@@ -118,20 +116,33 @@ func TestPasswordLogin(t *testing.T) {
 				}
 			}))
 			defer server.Close()
+			path := filepath.Join(configDir, "config.toml")
+			if tc.savedPAT {
+				writeTestConfig(t, configDir, config{BaseURL: server.URL, AccessToken: oldPAT, AccessTokenID: "old-pat-id"})
+			}
 			output := runCLI(t, password+"\r\n", 0, "auth", "login", "--base-url", server.URL, "--email", email, "--password-stdin")
-			wantCalls := []string{"login-with-password", "get-access-tokens"}
-			if !reuse {
+			wantCalls := []string{"login-with-password"}
+			if tc.savedPAT {
+				wantCalls = append(wantCalls, "get-profile")
+			}
+			want := config{BaseURL: server.URL, Email: email, AccessToken: oldPAT, AccessTokenID: "old-pat-id", Token: oldKey}
+			if !tc.validPAT {
 				wantCalls = append(wantCalls, "create-access-token")
+				want.AccessToken, want.AccessTokenID = newPAT, "new-pat-id"
+			}
+			wantCalls = append(wantCalls, "get-access-tokens")
+			if !tc.reuseMCP {
+				wantCalls = append(wantCalls, "create-access-token")
+				want.Token = newKey
 			}
 			wantCalls = append(wantCalls, "update-profile-props")
 			server.Close()
 			if !reflect.DeepEqual(calls, wantCalls) {
 				t.Fatalf("RPC calls = %v, want %v", calls, wantCalls)
 			}
-			path := filepath.Join(configDir, "config.toml")
 			c, err := loadConfig(path)
-			if err != nil || c != (config{BaseURL: server.URL, Email: email, Token: token}) {
-				t.Fatal("password login did not save the selected instance, email and MCP token")
+			if err != nil || c != want {
+				t.Fatal("password login did not save both credentials and their metadata")
 			}
 			assertMode(t, configDir, 0o700)
 			assertMode(t, path, 0o600)
@@ -140,10 +151,142 @@ func TestPasswordLogin(t *testing.T) {
 				t.Fatal(err)
 			}
 			output += runCLI(t, "", 0, "auth", "status")
-			if strings.Contains(string(data)+output, strings.TrimSpace(password)) || strings.Contains(string(data)+output, session) || strings.Contains(output, token) {
-				t.Fatal("password, session cookie, or MCP token leaked")
+			if strings.Contains(string(data)+output, strings.TrimSpace(password)) || strings.Contains(string(data)+output, session) ||
+				strings.Contains(output, want.Token) || strings.Contains(output, want.AccessToken) {
+				t.Fatal("password, session cookie, or token leaked")
 			}
 		})
+	}
+}
+
+func TestTokenLogin(t *testing.T) {
+	const pat = "mock-single-pat"
+	const key = "mock-derived-mcp-key"
+	const email = "token@example.test"
+	for _, reuse := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reuse=%v", reuse), func(t *testing.T) {
+			dir := setupState(t)
+			var calls []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				command, body := readRPCRequest(t, r)
+				checkPAT(t, r, pat)
+				calls = append(calls, command)
+				switch command {
+				case "get-profile":
+					checkBody(t, body, map[string]any{})
+					fmt.Fprintf(w, `{"email":%q,"id":"profile"}`, email)
+				case "get-access-tokens":
+					checkBody(t, body, map[string]any{})
+					writeMockTokens(w, reuse, key)
+				case "create-access-token":
+					checkBody(t, body, map[string]any{"name": "MCP", "type": "mcp"})
+					fmt.Fprintf(w, `{"type":"mcp","token":%q}`, key)
+				case "update-profile-props":
+					checkBody(t, body, map[string]any{"props": map[string]any{"mcpEnabled": true}})
+					w.WriteHeader(http.StatusNoContent)
+				default:
+					t.Errorf("unexpected RPC command %q", command)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			out := runCLI(t, pat+"\n", 0, "auth", "login", "--base-url", server.URL, "--mode", "token", "--non-interactive")
+			server.Close()
+			wantCalls := []string{"get-profile", "get-access-tokens"}
+			if !reuse {
+				wantCalls = append(wantCalls, "create-access-token")
+			}
+			wantCalls = append(wantCalls, "update-profile-props")
+			if !reflect.DeepEqual(calls, wantCalls) {
+				t.Fatalf("RPC calls = %v, want %v", calls, wantCalls)
+			}
+			path := filepath.Join(dir, "config.toml")
+			c, err := loadConfig(path)
+			if err != nil || c != (config{BaseURL: server.URL, Email: email, AccessToken: pat, Token: key}) {
+				t.Fatal("token login did not save both credentials")
+			}
+			assertMode(t, path, 0o600)
+			out += runCLI(t, "", 0, "auth", "status", "--json")
+			for _, value := range []string{`"state": "authenticated"`, `"mcp_ready": true`, `"rpc_ready": true`, email, server.URL} {
+				if !strings.Contains(out, value) {
+					t.Fatalf("missing status field %s", value)
+				}
+			}
+			if strings.Contains(out, pat) || strings.Contains(out, key) {
+				t.Fatal("credentials leaked")
+			}
+			runCLI(t, "", 0, "auth", "logout")
+			cleared, err := loadConfig(path)
+			if err != nil || cleared != (config{BaseURL: server.URL}) {
+				t.Fatal("logout did not remove both credentials")
+			}
+		})
+	}
+}
+
+func TestTokenLoginRejectsAnonymousProfile(t *testing.T) {
+	dir := setupState(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		command, _ := readRPCRequest(t, r)
+		if command != "get-profile" {
+			t.Error("anonymous token login continued after get-profile")
+		}
+		fmt.Fprint(w, `{"id":"00000000-0000-0000-0000-000000000000","email":"fake-rejected-pat"}`)
+	}))
+	defer server.Close()
+	out := runCLI(t, "fake-rejected-pat", 1, "auth", "login", "--mode", "token", "--non-interactive", "--base-url", server.URL)
+	if strings.Contains(out, "fake-rejected-pat") || !strings.Contains(out, "did not authenticate") {
+		t.Fatal("expected a safe PAT rejection diagnostic")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "config.toml")); !os.IsNotExist(err) {
+		t.Fatal("an unsuccessful login saved credentials")
+	}
+}
+
+func writeMockTokens(w http.ResponseWriter, reuse bool, key string) {
+	past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	fmt.Fprintf(w, `[{"type":"personal","token":"other"},{"type":"mcp","token":""},{"type":"mcp","token":"expired","expires-at":%q}`, past)
+	if reuse {
+		future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+		fmt.Fprintf(w, `,{"type":"mcp","token":%q,"expiresAt":%q}`, key, future)
+	}
+	fmt.Fprint(w, "]")
+}
+
+func writeTestConfig(t *testing.T, dir string, config config) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveConfig(filepath.Join(dir, "config.toml"), config); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readRPCRequest(t *testing.T, r *http.Request) (string, map[string]any) {
+	t.Helper()
+	command, ok := strings.CutPrefix(r.URL.Path, "/api/rpc/command/")
+	if !ok || r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || r.Header.Get("Accept") != "application/json" {
+		t.Error("unexpected RPC route, method, or headers")
+	}
+	var body map[string]any
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		t.Error("invalid RPC request JSON")
+	}
+	return command, body
+}
+
+func checkPAT(t *testing.T, r *http.Request, pat string) {
+	t.Helper()
+	if r.Header.Get("Authorization") != "Token "+pat || r.Header.Get("Cookie") != "" || r.URL.RawQuery != "" {
+		t.Error("expected only Authorization: Token on the RPC request")
+	}
+}
+
+func checkBody(t *testing.T, got, want map[string]any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Error("unexpected RPC request parameters")
 	}
 }
 

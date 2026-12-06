@@ -7,6 +7,10 @@ support_commands:
   discovery: [tool list, ls, inspect]
   auth: [auth login, auth status, auth logout]
   context: [context list, context current, context use]
+  team: [team list]
+  project: [project list, project create, project rename, project delete]
+  file: [file list, file get, file create, file rename, file delete, file url]
+  bridge: [bridge start, bridge status, bridge stop]
 arguments:
   preferred: [--args-json, --args-file]
 output:
