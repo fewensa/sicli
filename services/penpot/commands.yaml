@@ -1,5 +1,5 @@
 surface:
-  source: https://penpot.iprtapp.com/mcp/stream
+  source: https://design.penpot.app/mcp/stream
   generation: runtime-mcp-discovery
   naming: upstream-mcp-tool-names
   coverage: authorized-tools
@@ -11,6 +11,9 @@ support_commands:
   project: [project list, project create, project rename, project delete]
   file: [file list, file get, file create, file rename, file delete, file url]
   bridge: [bridge start, bridge status, bridge stop]
+notes:
+  - Interactive auth login prompts for the saved Base URL or https://design.penpot.app before credentials.
+  - A full MCP URL supplies its own Base URL. A bare key uses the selected Base URL.
 arguments:
   preferred: [--args-json, --args-file]
 output:

@@ -12,7 +12,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
-const defaultBaseURL = "https://penpot.iprtapp.com"
+const defaultBaseURL = "https://design.penpot.app"
 const streamPath = "/mcp/stream"
 
 type config struct {
@@ -100,9 +100,7 @@ func loadConfig(path string) (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("invalid Penpot instance in config")
 	}
-	if c.BaseURL == "" && (c.Token != "" || c.AccessToken != "") {
-		c.BaseURL = defaultBaseURL
-	}
+	// Credentials without a saved instance stay unbound when the default changes.
 	return c, nil
 }
 

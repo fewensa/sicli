@@ -111,7 +111,7 @@ func handleFakeDevTools(t *testing.T, w http.ResponseWriter, r *http.Request, ba
 		{base + "/api/rpc/command/get-profile", true},
 		{base + "/assets/image", true},
 		{base + "/workspace", false},
-		{"https://fonts.googleapis.com/api/font", false},
+		{"https://fonts.example.test/api/font", false},
 		{base + ".invalid/api/foo", false},
 		{base + "/api/redirect", true},
 		{redirect, false},
