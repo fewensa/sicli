@@ -53,6 +53,15 @@ func makeBrowserZIP(t *testing.T, extras ...browserZipEntry) []byte {
 
 func noBrowser(string) (string, error) { return "", os.ErrNotExist }
 
+func testBrowserCacheDir(t *testing.T) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "cache")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
 func TestMissingBrowserDownloadsAndReusesVerifiedCache(t *testing.T) {
 	archive := makeBrowserZIP(t, browserZipEntry{mockBrowserDir + "/lib/current.so", "libtest.so", os.ModeSymlink | 0o777})
 	var requests atomic.Int32
@@ -62,7 +71,7 @@ func TestMissingBrowserDownloadsAndReusesVerifiedCache(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 
-	cacheDir := t.TempDir()
+	cacheDir := testBrowserCacheDir(t)
 	shell := headlessShell{platform: "linux64", sha256: fmt.Sprintf("%x", sha256.Sum256(archive)), urls: []string{server.URL}}
 	installDir := filepath.Join(cacheDir, "browser", "chrome-headless-shell-"+headlessShellVersion+"-linux64")
 	want := filepath.Join(installDir, mockBrowserDir, "chrome-headless-shell")
@@ -124,7 +133,7 @@ func TestBrowserDownloadFallsBackToMirror(t *testing.T) {
 	t.Cleanup(server.Close)
 	shell := headlessShell{platform: "linux64", sha256: fmt.Sprintf("%x", sha256.Sum256(archive)),
 		urls: []string{server.URL + "/primary", server.URL + "/mirror"}}
-	if _, err := resolveBrowser(t.Context(), t.TempDir(), "", "linux", noBrowser, shell); err != nil {
+	if _, err := resolveBrowser(t.Context(), testBrowserCacheDir(t), "", "linux", noBrowser, shell); err != nil {
 		t.Fatal(err)
 	}
 	if requests.Load() != 2 {
@@ -164,7 +173,7 @@ func TestInvalidBrowserArchiveDoesNotPoisonCache(t *testing.T) {
 				digest = strings.Repeat("0", 64)
 			}
 			shell := headlessShell{platform: "linux64", sha256: digest, urls: []string{server.URL}}
-			cacheDir := t.TempDir()
+			cacheDir := testBrowserCacheDir(t)
 			if _, err := resolveBrowser(t.Context(), cacheDir, "", "linux", noBrowser, shell); err == nil ||
 				!strings.Contains(err.Error(), tc.wantError) {
 				t.Fatalf("error = %v, want %q", err, tc.wantError)
