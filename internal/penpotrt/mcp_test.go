@@ -140,6 +140,7 @@ func TestRuntimeConfigAndOutputRedaction(t *testing.T) {
 	t.Setenv("MCP2CLI_CONFIG", "/other/config")
 	t.Setenv("MCP2CLI_SERVER__ENDPOINT", "https://other.invalid/mcp")
 	t.Setenv("HTTPS_PROXY", "http://other.invalid")
+	pat := "test-pat+" + mockKey + "/suffix"
 	cache := t.TempDir()
 	runtime := filepath.Join(t.TempDir(), "mock-runtime")
 	script := fmt.Sprintf(`#!/bin/sh
@@ -150,24 +151,24 @@ grep -q 'endpoint: "http://127.0.0.1:' "$MCP2CLI_CONFIG"
 grep -q 'transport: streamable_http' "$MCP2CLI_CONFIG"
 grep -q 'protocol_version: auto' "$MCP2CLI_CONFIG"
 if grep -Fq '%s' "$MCP2CLI_CONFIG"; then exit 2; fi
-printf 'result: %%s\n' '%s'
-printf 'error: %%s %%s\n' '%s' '%s' >&2
+printf 'result: %%s %%s\n' '%s' '%s'
+printf 'error: %%s %%s %%s\n' '%s' '%s' '%s' >&2
 exit 3
-`, mockKey, mockKey, url.QueryEscape(mockKey), mixedEncoding)
+`, mockKey, mockKey, pat, url.QueryEscape(mockKey), mixedEncoding, url.QueryEscape(pat))
 	if err := os.WriteFile(runtime, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var out, diagnostics bytes.Buffer
 	streams := authflow.IO{Stdout: &out, Stderr: &diagnostics}
-	code, err := runMCP(t.Context(), runtime, cache, "https://design.example.test", mockKey, "test", []string{"ls"}, streams)
-	if code != 3 || err != nil || out.String() != "result: ***\n" || diagnostics.String() != "error: *** ***\n" {
+	code, err := runMCP(t.Context(), runtime, cache, "https://design.example.test", mockKey, pat, "test", []string{"ls"}, streams)
+	if code != 3 || err != nil || out.String() != "result: *** ***\n" || diagnostics.String() != "error: *** *** ***\n" {
 		t.Fatal("expected runtime config isolation, preserved exit code and redaction in both output streams")
 	}
 	entries, err := os.ReadDir(cache)
 	if len(entries) != 0 || err != nil {
 		t.Fatal("temporary MCP state was not removed")
 	}
-	_, err = runMCP(t.Context(), filepath.Join(cache, mixedEncoding), cache, "https://design.example.test", mockKey, "test", nil, streams)
+	_, err = runMCP(t.Context(), filepath.Join(cache, mixedEncoding), cache, "https://design.example.test", mockKey, pat, "test", nil, streams)
 	if err == nil || !strings.Contains(err.Error(), "***") || strings.Contains(err.Error(), mixedEncoding) {
 		t.Fatal("expected a redacted command error")
 	}
