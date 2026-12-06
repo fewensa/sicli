@@ -7,8 +7,9 @@ shipped in their release archive. Users install one command per service.
 
 ## Structure
 
-- `cmd/` contains release command entrypoints (`sicli`, `hast`, `openpencil`, `paseo-bridge`).
+- `cmd/` contains release command entrypoints (`sicli`, `hast`, `openpencil`, `penpot`, `paseo-bridge`).
 - `internal/hastrt/` exposes Hast MCP tools, resources and prompts with Bearer auth and write guards.
+- `internal/penpotrt/` connects to Penpot MCP with per-context tokens and a loopback proxy.
 - `internal/paseobridgert/` binds Paseo Bridge OpenAPI 3.1, scoped Bearer auth, E2EE, and send safety to Restish.
 - `internal/cli/` contains JSON helpers used by the `sicli` registry command.
 - `services/` contains service registrations and command-surface metadata.
@@ -105,6 +106,40 @@ stores the token with mode `0600` under `sicli/openpencil` in your user config
 directory (`${XDG_CONFIG_HOME:-$HOME/.config}` on Linux or
 `~/Library/Application Support` on macOS). `auth logout` clears the local token.
 
+## Penpot MCP (`penpot`)
+
+`penpot` connects to Penpot 2.19.5 over Streamable HTTP. Download the
+`penpot_<version>_<os>_<arch>.tar.gz` archive for Linux or macOS (amd64 or arm64)
+from [GitHub Releases](https://github.com/fewensa/sicli/releases), verify it
+against `checksums.txt`, and install `penpot` into `~/.local/bin`.
+
+The default instance is `https://penpot.iprtapp.com`. To select another instance,
+use `--base-url` or `PENPOT_BASE_URL` when you log in. A named context keeps
+that instance and its token separate from your default login.
+
+```sh
+penpot auth login --mode password
+penpot context use cloud
+penpot --base-url https://design.penpot.app auth login --mode key
+penpot auth status
+penpot ls
+penpot tool list --json
+penpot inspect execute_code
+penpot tool call TOOL_NAME --args-file args.json --json
+penpot context use default
+```
+
+Password login reuses or creates an MCP token and enables MCP on the account.
+For scripted password login, pipe the password to
+`penpot auth login --email EMAIL --password-stdin`. For key login, paste the
+MCP key or full MCP URL from Penpot Integrations at the hidden prompt. You
+can also pipe either form to `penpot auth login --non-interactive`. A full URL
+selects its own instance, and each saved token stays bound to its instance.
+
+Credentials are stored in `$XDG_CONFIG_HOME/sicli/penpot/config.toml` (mode
+`0600`), with named contexts under `contexts/NAME/`. `auth logout` clears the
+local token. Tools can edit designs when the saved token grants access.
+
 ## Paseo Bridge (`paseo-bridge`)
 
 Commands are generated from `<base-url>/api/v1/openapi.json`; the default origin
@@ -127,6 +162,7 @@ Legacy `~/.config/aicli/paseo-bridge/` trees are migrated automatically on first
 just verify
 just test-hast
 just test-openpencil
+just test-penpot
 just test-paseo-bridge
 just build-hast
 ```
