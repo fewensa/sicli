@@ -3,6 +3,7 @@ package aityprt
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/pem"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -203,13 +204,13 @@ func TestRestishOutputAndIsolation(t *testing.T) {
 	t.Setenv("RSH_CONFIG", config)
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/prefix/api/v1/latest" {
-			t.Errorf("unexpected path %s", r.URL.Path)
+		if got := r.URL.EscapedPath(); got != "/prefix%3F%23%2F%2Fvalue/api/v1/latest" {
+			t.Errorf("unexpected escaped path %s", got)
 		}
 		writeJSON(w, `{"count":1,"error":false,"results":[{"source":"docker.io/nginx:latest","platform":"linux/amd64"}]}`)
 	}))
 	defer server.Close()
-	out, stderr, err := runAityp("--rsh-config", config, "--base-url", server.URL+"/prefix/", "latest", "-f", "body.results", "-o", "table")
+	out, stderr, err := runAityp("--rsh-config", config, "--base-url", server.URL+"/prefix%3F%23%2F%2Fvalue/", "latest", "-f", "body.results", "-o", "table")
 	if err != nil || !strings.Contains(out, "docker.io/nginx:latest") || !strings.Contains(out, "linux/amd64") {
 		t.Fatalf("filtered table = %q, stderr = %q, err = %v", out, stderr, err)
 	}
@@ -217,6 +218,28 @@ func TestRestishOutputAndIsolation(t *testing.T) {
 	if err != nil || string(data) != badConfig || os.Getenv("RSH_CONFIG") != config {
 		t.Fatalf("Restish config changed: data = %q, err = %v", data, err)
 	}
+}
+
+func TestHTTPSWithPrivateCA(t *testing.T) {
+	isolateTestEnvironment(t)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/v1/health" {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		writeJSON(w, `{"status":200}`)
+	}))
+	defer server.Close()
+
+	ca := filepath.Join(t.TempDir(), "ca.pem")
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw})
+	if err := os.WriteFile(ca, cert, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, stderr, err := runAityp("--base-url", server.URL, "health", "--rsh-ca-cert", ca, "-o", "json")
+	if err != nil {
+		t.Fatalf("private CA request failed: %v\n%s", err, stderr)
+	}
+	assertJSON(t, out, `{"status":200}`)
 }
 
 func TestInsecureRedirectRejected(t *testing.T) {

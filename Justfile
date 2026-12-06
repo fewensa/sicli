@@ -60,10 +60,17 @@ test-aityp:
     goos="$(go env GOOS)"
     goarch="$(go env GOARCH)"
     OUT_DIR="$scratch" just build-archive aityp "$goos" "$goarch"
-    tar -xzf "$scratch/aityp_{{ version }}_${goos}_${goarch}.tar.gz" -C "$scratch"
+    archive="$scratch/aityp_{{ version }}_${goos}_${goarch}"
+    binary="$scratch/aityp"
+    if [[ "$goos" == "windows" ]]; then
+      unzip -q "$archive.zip" -d "$scratch"
+      binary+=".exe"
+    else
+      tar -xzf "$archive.tar.gz" -C "$scratch"
+    fi
     smoke_env=(env HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" AITYP_BASE_URL= AITYP_CONTEXT=)
-    "${smoke_env[@]}" "$scratch/aityp" --version | grep -Fx 'aityp {{ version }} ({{ commit }})'
-    "${smoke_env[@]}" "$scratch/aityp" image --help | grep -F -- '--search'
+    "${smoke_env[@]}" "$binary" --version | grep -Fx 'aityp {{ version }} ({{ commit }})'
+    "${smoke_env[@]}" "$binary" image --help | grep -F -- '--search'
     go test -count=1 ./internal/aityprt ./cmd/aityp
 
 test-release:

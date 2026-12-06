@@ -68,36 +68,41 @@ func Run(args []string, version, commit string, stdout, stderr io.Writer) error 
 	if err := os.WriteFile(specPath, []byte(aityp.OpenAPI()), 0o600); err != nil {
 		return fmt.Errorf("write embedded OpenAPI: %w", err)
 	}
-	// The selected URL supplies the operation prefix even when the spec
-	// advertises the public server.
 	base, err := url.Parse(baseURL)
 	if err != nil {
 		return err
 	}
-	operationBase := base.Path
-	if operationBase == "" {
-		operationBase = "/"
+	origin := (&url.URL{Scheme: base.Scheme, Host: base.Host}).String()
+	api := &restish.APIConfig{BaseURL: origin, SpecFiles: []string{specPath}}
+	if origin != baseURL {
+		// Restish's URL rewrites preserve the escaped prefix and query string.
+		api.URLOverrides = map[string]string{origin: baseURL}
 	}
-	cli.SetDefaultConfig(&restish.Config{APIs: map[string]*restish.APIConfig{
-		"aityp": {BaseURL: baseURL, OperationBase: operationBase, SpecFiles: []string{specPath}},
-	}})
+	cli.SetDefaultConfig(&restish.Config{APIs: map[string]*restish.APIConfig{"aityp": api}})
 
-	// Restish takes its base transport from http.DefaultTransport. Isolate
-	// serializes branded Restish runs, so restore it before releasing the lock.
-	transport := http.DefaultTransport
-	http.DefaultTransport = apiTransport{transport}
-	defer func() { http.DefaultTransport = transport }()
+	// Restish clones a standard transport before applying its TLS options.
+	// Proxy is copied by Clone and checks the URL before connecting directly
+	// or through the configured proxy. Isolate serializes branded CLI runs.
+	originalTransport := http.DefaultTransport
+	baseTransport, ok := originalTransport.(*http.Transport)
+	if !ok {
+		return fmt.Errorf("aityp requires a standard HTTP transport")
+	}
+	transport := baseTransport.Clone()
+	proxy := transport.Proxy
+	transport.Proxy = func(req *http.Request) (*url.URL, error) {
+		if !allowedScheme(req.URL) {
+			return nil, fmt.Errorf("aityp requests must use HTTPS (HTTP is allowed for localhost and 127.0.0.1)")
+		}
+		if req.Response == nil && strings.HasSuffix(req.URL.Path, imagePath) && req.URL.Query().Get("search") == "" {
+			return nil, fmt.Errorf("missing required --search for aityp image")
+		}
+		if proxy != nil {
+			return proxy(req)
+		}
+		return nil, nil
+	}
+	http.DefaultTransport = transport
+	defer func() { http.DefaultTransport = originalTransport }()
 	return cli.Run(args)
-}
-
-type apiTransport struct{ http.RoundTripper }
-
-func (t apiTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	if !allowedScheme(req.URL) {
-		return nil, fmt.Errorf("aityp requests must use HTTPS (HTTP is allowed for localhost and 127.0.0.1)")
-	}
-	if strings.HasSuffix(req.URL.Path, imagePath) && req.URL.Query().Get("search") == "" {
-		return nil, fmt.Errorf("missing required --search for aityp image")
-	}
-	return t.RoundTripper.RoundTrip(req)
 }
