@@ -36,3 +36,9 @@ jobs:
 
       - name: Verify packaged OpenPencil CLI
         run: just test-openpencil
+
+      - name: Verify packaged Penpot CLI
+        run: just test-penpot
+
+      - name: Verify release matrix and checksums
+        run: just test-release

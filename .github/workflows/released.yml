@@ -87,6 +87,7 @@ jobs:
           - sicli
           - hast
           - openpencil
+          - penpot
           - paseo-bridge
         goos:
           - linux
@@ -108,6 +109,8 @@ jobs:
           - command: openpencil
             goos: windows
             goarch: arm64
+          - command: penpot
+            goos: windows
 
     steps:
       - name: Check out release commit
