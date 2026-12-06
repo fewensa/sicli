@@ -100,9 +100,7 @@ func loadConfig(path string) (config, error) {
 	if err != nil {
 		return config{}, fmt.Errorf("invalid Penpot instance in config")
 	}
-	if c.BaseURL == "" && (c.Token != "" || c.AccessToken != "") {
-		c.BaseURL = defaultBaseURL
-	}
+	// Credentials without a saved instance stay unbound when the default changes.
 	return c, nil
 }
 

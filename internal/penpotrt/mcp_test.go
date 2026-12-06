@@ -53,7 +53,7 @@ func TestProxySessionAndStreaming(t *testing.T) {
 		}
 		w.Header().Set("Mcp-Session-Id", "next-session")
 		w.Header().Set("Mcp-Protocol-Version", "2025-11-25")
-		w.Header().Set("Location", "https://redirect.invalid/?userToken="+mockKey)
+		w.Header().Set("Location", "https://redirect.example.test/?userToken="+mockKey)
 		switch r.Method {
 		case http.MethodPost:
 			body, _ := io.ReadAll(r.Body)
@@ -138,8 +138,8 @@ func TestProxySessionAndStreaming(t *testing.T) {
 
 func TestRuntimeConfigAndOutputRedaction(t *testing.T) {
 	t.Setenv("MCP2CLI_CONFIG", "/other/config")
-	t.Setenv("MCP2CLI_SERVER__ENDPOINT", "https://other.invalid/mcp")
-	t.Setenv("HTTPS_PROXY", "http://other.invalid")
+	t.Setenv("MCP2CLI_SERVER__ENDPOINT", "https://other.example.test/mcp")
+	t.Setenv("HTTPS_PROXY", "http://other.example.test")
 	pat := "test-pat+" + mockKey + "/suffix"
 	cache := t.TempDir()
 	runtime := filepath.Join(t.TempDir(), "mock-runtime")

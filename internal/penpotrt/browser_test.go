@@ -83,11 +83,11 @@ func TestBrowserAuthURL(t *testing.T) {
 		}
 	}
 	for _, target := range []string{
-		"https://fonts.googleapis.com/api/font",
+		"https://fonts.example.test/api/font",
 		"http://design.example.test:8443/penpot/api/profile",
 		"https://design.example.test/penpot/api/profile",
 		"https://design.example.test:8443/api/profile",
-		"https://design.example.test:8443.evil/penpot/api/profile",
+		"https://invalid-port.example.test:8443bad/penpot/api/profile",
 		rawBase + "/api",
 		rawBase + "/assets",
 		rawBase + "/api-v2/request",

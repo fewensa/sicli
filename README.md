@@ -157,6 +157,8 @@ penpot context use default
 Credentials are stored in `$XDG_CONFIG_HOME/sicli/penpot/config.toml` with
 file mode `0600` and directory mode `0700`. Named contexts live under
 `contexts/NAME/`. Each credential stays bound to its saved instance.
+`penpot auth login` is required again if an older config has credentials
+without a saved `base_url`.
 `penpot auth logout` clears the local credentials for the selected context.
 
 ### Manage teams, projects, and files

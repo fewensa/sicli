@@ -108,8 +108,14 @@ func installHeadlessShell(ctx context.Context, dir string, shell headlessShell) 
 	defer os.RemoveAll(stage)
 	archive := filepath.Join(stage, "browser.zip")
 	var attempts []error
-	for _, source := range shell.urls {
-		err := downloadBrowserArchive(ctx, source, archive, shell.sha256)
+	for i, source := range shell.urls {
+		timeout := 2 * time.Minute
+		if deadline, ok := ctx.Deadline(); ok {
+			timeout = min(timeout, time.Until(deadline)/time.Duration(len(shell.urls)-i))
+		}
+		attempt, cancel := context.WithTimeout(ctx, timeout)
+		err := downloadBrowserArchive(attempt, source, archive, shell.sha256)
+		cancel()
 		if err == nil {
 			attempts = nil
 			break

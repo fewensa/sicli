@@ -5,6 +5,7 @@ package penpotrt
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const mockBrowserDir = "chrome-headless-shell-linux64"
@@ -102,7 +104,6 @@ func TestMissingBrowserDownloadsAndReusesVerifiedCache(t *testing.T) {
 		}
 	}
 
-	server.Close()
 	if got, err := resolveBrowser(t.Context(), cacheDir, "", "linux", noBrowser, shell); err != nil || got != want {
 		t.Fatalf("cache hit = %q, %v, want %q", got, err, want)
 	}
@@ -112,6 +113,12 @@ func TestMissingBrowserDownloadsAndReusesVerifiedCache(t *testing.T) {
 }
 
 func TestBrowserDownloadFallsBackToMirror(t *testing.T) {
+	t.Run("unavailable primary", func(t *testing.T) { testBrowserMirror(t, false) })
+	t.Run("stalled primary", func(t *testing.T) { testBrowserMirror(t, true) })
+}
+
+func testBrowserMirror(t *testing.T, stall bool) {
+	t.Helper()
 	archive := makeBrowserZIP(t)
 	paths := []string{"/primary", "/mirror"}
 	var requests atomic.Int32
@@ -122,6 +129,12 @@ func TestBrowserDownloadFallsBackToMirror(t *testing.T) {
 		}
 		switch r.URL.Path {
 		case "/primary":
+			if stall {
+				w.WriteHeader(http.StatusOK)
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				return
+			}
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 		case "/mirror":
 			w.Write(archive)
@@ -133,7 +146,9 @@ func TestBrowserDownloadFallsBackToMirror(t *testing.T) {
 	t.Cleanup(server.Close)
 	shell := headlessShell{platform: "linux64", sha256: fmt.Sprintf("%x", sha256.Sum256(archive)),
 		urls: []string{server.URL + "/primary", server.URL + "/mirror"}}
-	if _, err := resolveBrowser(t.Context(), testBrowserCacheDir(t), "", "linux", noBrowser, shell); err != nil {
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if _, err := resolveBrowser(ctx, testBrowserCacheDir(t), "", "linux", noBrowser, shell); err != nil {
 		t.Fatal(err)
 	}
 	if requests.Load() != 2 {
