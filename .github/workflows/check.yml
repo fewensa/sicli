@@ -40,5 +40,8 @@ jobs:
       - name: Verify packaged Penpot CLI
         run: just test-penpot
 
+      - name: Verify packaged Dodo Container Mirror CLI
+        run: just test-aityp
+
       - name: Verify release matrix and checksums
         run: just test-release

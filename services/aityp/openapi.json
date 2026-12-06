@@ -1,0 +1,300 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Dodo Container Mirror API",
+    "description": "Public, read-only API for the Dodo Container Mirror (渡渡鸟容器同步站).",
+    "version": "1.0.0"
+  },
+  "externalDocs": {
+    "description": "Dodo Container Mirror API documentation",
+    "url": "https://docker.aityp.com/manage/api"
+  },
+  "servers": [{ "url": "https://docker.aityp.com" }],
+  "paths": {
+    "/api/v1/latest": {
+      "get": {
+        "operationId": "latest",
+        "summary": "List recently synchronized images",
+        "description": "Returns the latest successful image synchronizations.",
+        "responses": {
+          "200": {
+            "description": "Recent synchronizations",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/MirrorList" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/website": {
+      "get": {
+        "operationId": "website",
+        "summary": "Show supported registries and platforms",
+        "description": "Returns the supported source registries, architectures, and image counts per registry.",
+        "responses": {
+          "200": {
+            "description": "Mirror service information",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Website" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/wait": {
+      "get": {
+        "operationId": "wait",
+        "summary": "List queued synchronizations",
+        "description": "Returns image synchronization requests waiting to be processed.",
+        "responses": {
+          "200": {
+            "description": "Queued requests",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RequestList" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/today": {
+      "get": {
+        "operationId": "today",
+        "summary": "List images synchronized today",
+        "description": "Returns successful image synchronizations for the service's current day.",
+        "responses": {
+          "200": {
+            "description": "Today's synchronizations",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/MirrorList" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/error": {
+      "get": {
+        "operationId": "error",
+        "summary": "List failed synchronizations",
+        "description": "Returns recent failures with the source image, platform, and error message.",
+        "responses": {
+          "200": {
+            "description": "Failed synchronizations",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/FailureList" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Check the mirror API health",
+        "description": "Returns the service's health status code.",
+        "responses": {
+          "200": {
+            "description": "Service health",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/Health" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/email/{email}": {
+      "get": {
+        "operationId": "email",
+        "summary": "Look up synchronizations by email",
+        "description": "Returns synchronization requests associated with the supplied email address.",
+        "parameters": [
+          {
+            "name": "email",
+            "in": "path",
+            "required": true,
+            "description": "Email address associated with the synchronization request.",
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Requests associated with the email address",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/RequestList" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/ip": {
+      "get": {
+        "operationId": "ip",
+        "summary": "Show the IP addresses seen by the service",
+        "description": "Returns the client and real IP addresses reported by the mirror service.",
+        "responses": {
+          "200": {
+            "description": "Request IP information",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/IP" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/image": {
+      "get": {
+        "operationId": "image",
+        "summary": "Search for mirrored container images",
+        "description": "Searches by image name or reference, with optional filters for source registry and platform.",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "required": true,
+            "description": "Image name or reference to search for (required).",
+            "schema": { "type": "string", "minLength": 1 },
+            "examples": {
+              "name": { "value": "python" },
+              "reference": { "value": "gcr.io/google-containers/coredns:1.2" }
+            }
+          },
+          {
+            "name": "site",
+            "in": "query",
+            "description": "Source registry to match. Use All to include all registries.",
+            "schema": {
+              "type": "string",
+              "enum": ["All", "gcr.io", "ghcr.io", "quay.io", "k8s.gcr.io", "docker.io", "registry.k8s.io", "docker.elastic.co", "skywalking.docker.scarf.sh", "mcr.microsoft.com", "docker.n8n.io"]
+            }
+          },
+          {
+            "name": "platform",
+            "in": "query",
+            "description": "Image platform to match. Use All to include all platforms.",
+            "schema": {
+              "type": "string",
+              "enum": ["All", "linux/386", "linux/amd64", "linux/arm64", "linux/arm", "linux/ppc64le", "linux/s390x", "linux/mips64le", "linux/riscv64", "linux/loong64"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Matching mirrored images",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ImageSearch" } }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ResultList": {
+        "type": "object",
+        "required": ["count", "error", "results"],
+        "properties": {
+          "count": { "type": "integer", "minimum": 0 },
+          "error": { "type": "boolean" },
+          "results": { "type": "array" }
+        }
+      },
+      "MirrorList": {
+        "allOf": [
+          { "$ref": "#/components/schemas/ResultList" },
+          {
+            "properties": {
+              "results": { "items": { "$ref": "#/components/schemas/MirroredImage" } }
+            }
+          }
+        ]
+      },
+      "MirroredImage": {
+        "type": "object",
+        "required": ["source", "mirror", "platform", "size", "createdAt"],
+        "properties": {
+          "source": { "type": "string", "description": "Original image reference." },
+          "mirror": { "type": "string", "description": "Image reference to pull from the mirror." },
+          "platform": { "type": "string" },
+          "size": { "type": "string", "description": "Human-readable image size." },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "RequestList": {
+        "description": "Synchronization requests. The upstream API does not document the fields of individual entries for these lookups.",
+        "allOf": [
+          { "$ref": "#/components/schemas/ResultList" },
+          {
+            "properties": {
+              "results": { "items": { "type": "object" } }
+            }
+          }
+        ]
+      },
+      "FailureList": {
+        "allOf": [
+          { "$ref": "#/components/schemas/ResultList" },
+          {
+            "properties": {
+              "results": { "items": { "$ref": "#/components/schemas/FailedImage" } }
+            }
+          }
+        ]
+      },
+      "FailedImage": {
+        "type": "object",
+        "required": ["source", "platform", "error", "createdAt"],
+        "properties": {
+          "source": { "type": "string" },
+          "platform": { "type": "string" },
+          "error": { "type": "string", "description": "Reason synchronization failed." },
+          "createdAt": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ImageSearch": {
+        "allOf": [
+          { "$ref": "#/components/schemas/MirrorList" },
+          {
+            "required": ["aiprompt"],
+            "properties": {
+              "aiprompt": { "type": "string", "description": "Advisory message from the service." },
+              "search": { "type": "string", "description": "Search term echoed by the service." }
+            }
+          }
+        ]
+      },
+      "Website": {
+        "type": "object",
+        "required": ["error", "mirror_site", "supported_arch", "supported_site"],
+        "properties": {
+          "error": { "type": "boolean" },
+          "mirror_site": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["site", "count"],
+              "properties": {
+                "site": { "type": "string", "description": "Source registry hostname." },
+                "count": { "type": "integer", "minimum": 0 }
+              }
+            }
+          },
+          "supported_arch": { "type": "array", "items": { "type": "string" } },
+          "supported_site": { "type": "array", "items": { "type": "string" } }
+        }
+      },
+      "Health": {
+        "type": "object",
+        "required": ["status"],
+        "properties": { "status": { "type": "integer" } }
+      },
+      "IP": {
+        "type": "object",
+        "required": ["ClientIp", "RealIp"],
+        "properties": {
+          "ClientIp": { "type": "string" },
+          "RealIp": { "type": "string" }
+        }
+      }
+    }
+  }
+}

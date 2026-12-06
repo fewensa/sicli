@@ -13,5 +13,6 @@ func Services() []Service {
 		{ID: "openpencil", Name: "OpenPencil Cloud", Status: "active", Command: "openpencil"},
 		{ID: "penpot", Name: "Penpot", Status: "active", Command: "penpot"},
 		{ID: "paseo-bridge", Name: "Paseo Bridge", Status: "active", Command: "paseo-bridge"},
+		{ID: "aityp", Name: "Dodo Container Mirror", Status: "active", Command: "aityp"},
 	}
 }

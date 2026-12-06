@@ -1,0 +1,11 @@
+surface:
+  source: openapi.json
+  generation: runtime
+  layout: flat
+  naming: embedded-operation-id
+  coverage: all-documented-public-get-operations
+commands: [latest, website, wait, today, error, health, email, ip, image]
+support_commands:
+  context: [context current, context list, context use]
+output:
+  owner: restish
