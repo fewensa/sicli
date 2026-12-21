@@ -31,14 +31,16 @@ func TestReleaseTargetsAndChecksums(t *testing.T) {
 	}
 
 	targets := workflowTargets(t)
-	if len(targets) != 30 {
-		t.Fatalf("release targets = %d, want 30", len(targets))
+	if len(targets) != 36 {
+		t.Fatalf("release targets = %d, want 36", len(targets))
 	}
-	for _, goos := range []string{"linux", "darwin", "windows"} {
-		for _, goarch := range []string{"amd64", "arm64"} {
-			key := target{Command: "aityp", GOOS: goos, GOARCH: goarch}
-			if _, exists := targets[key]; !exists {
-				t.Fatalf("release workflow is missing target %+v", key)
+	for _, cmd := range []string{"aityp", "netcup"} {
+		for _, goos := range []string{"linux", "darwin", "windows"} {
+			for _, goarch := range []string{"amd64", "arm64"} {
+				key := target{Command: cmd, GOOS: goos, GOARCH: goarch}
+				if _, exists := targets[key]; !exists {
+					t.Fatalf("release workflow is missing target %+v", key)
+				}
 			}
 		}
 	}

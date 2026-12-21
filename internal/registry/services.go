@@ -14,5 +14,6 @@ func Services() []Service {
 		{ID: "penpot", Name: "Penpot", Status: "active", Command: "penpot"},
 		{ID: "paseo-bridge", Name: "Paseo Bridge", Status: "active", Command: "paseo-bridge"},
 		{ID: "aityp", Name: "Dodo Container Mirror", Status: "active", Command: "aityp"},
+		{ID: "netcup", Name: "Netcup SCP", Status: "active", Command: "netcup"},
 	}
 }
