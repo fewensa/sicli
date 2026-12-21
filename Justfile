@@ -73,6 +73,31 @@ test-aityp:
     "${smoke_env[@]}" "$binary" image --help | grep -F -- '--search'
     go test -count=1 ./internal/aityprt ./cmd/aityp
 
+test-netcup:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    scratch="$(mktemp -d)"
+    trap 'rm -rf "$scratch"' EXIT
+    goos="$(go env GOOS)"
+    goarch="$(go env GOARCH)"
+    OUT_DIR="$scratch" just build-archive netcup "$goos" "$goarch"
+    archive="$scratch/netcup_{{ version }}_${goos}_${goarch}"
+    binary="$scratch/netcup"
+    if [[ "$goos" == "windows" ]]; then
+      unzip -q "$archive.zip" -d "$scratch"
+      binary+=".exe"
+    else
+      tar -xzf "$archive.tar.gz" -C "$scratch"
+    fi
+    smoke_env=(env HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" NETCUP_BASE_URL= NETCUP_ISSUER= NETCUP_CONTEXT= NETCUP_ACCESS_TOKEN= NETCUP_REFRESH_TOKEN=)
+    "${smoke_env[@]}" "$binary" --version | grep -Fx 'netcup {{ version }} ({{ commit }})'
+    "${smoke_env[@]}" "$binary" --help | grep -F 'servers'
+    "${smoke_env[@]}" "$binary" auth status | grep -F '"configured": false'
+    go test -count=1 ./internal/netcuprt ./cmd/netcup
+
+netcup-spec-check:
+    NETCUP_SPEC_CHECK_URL="${NETCUP_SPEC_CHECK_URL:-https://www.servercontrolpanel.de/scp-core/api/v1/openapi}" go test -count=1 -run TestLiveSpec -v ./internal/netcuprt
+
 test-release:
     go test -count=1 ./internal/releasecheck
 
@@ -121,6 +146,12 @@ release-build: _validate-version
     @just build-archive aityp darwin arm64
     @just build-archive aityp windows amd64
     @just build-archive aityp windows arm64
+    @just build-archive netcup linux amd64
+    @just build-archive netcup linux arm64
+    @just build-archive netcup darwin amd64
+    @just build-archive netcup darwin arm64
+    @just build-archive netcup windows amd64
+    @just build-archive netcup windows arm64
     @just release-checksums
     @echo "release artifacts in {{ out_dir }}"
     @ls -lh "{{ out_dir }}"
@@ -133,8 +164,8 @@ release-checksums: _validate-version
     set -euo pipefail
     cd "{{ out_dir }}"
     archive_count="$(find . -maxdepth 1 -type f \( -name '*_{{ version }}_*.tar.gz' -o -name '*_{{ version }}_*.zip' \) | wc -l)"
-    if [[ "$archive_count" -ne 30 ]]; then
-      echo "expected 30 release archives, found ${archive_count}" >&2
+    if [[ "$archive_count" -ne 36 ]]; then
+      echo "expected 36 release archives, found ${archive_count}" >&2
       exit 1
     fi
     sha256sum ./*_"{{ version }}"_*.tar.gz ./*_"{{ version }}"_*.zip > checksums.txt
@@ -157,7 +188,7 @@ _build-archive command goos goarch:
     if [[ "$goos" == "windows" ]]; then
       binary="${binary}.exe"
     fi
-    if [[ "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" || "$command" == "paseo-bridge" || "$command" == "aityp" ]]; then
+    if [[ "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" || "$command" == "paseo-bridge" || "$command" == "aityp" || "$command" == "netcup" ]]; then
       ldflags+=" -X main.version={{ version }} -X main.commit={{ commit }}"
     fi
 
