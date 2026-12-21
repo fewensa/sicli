@@ -7,11 +7,12 @@ shipped in their release archive. Users install one command per service.
 
 ## Structure
 
-- `cmd/` contains release command entrypoints (`sicli`, `hast`, `openpencil`, `penpot`, `paseo-bridge`, `aityp`).
+- `cmd/` contains release command entrypoints (`sicli`, `hast`, `openpencil`, `penpot`, `paseo-bridge`, `aityp`, `netcup`).
 - `internal/hastrt/` exposes Hast MCP tools, resources and prompts with Bearer auth and write guards.
 - `internal/penpotrt/` handles Penpot authentication, server RPC, MCP tools, and the local Chromium bridge.
 - `internal/paseobridgert/` binds Paseo Bridge OpenAPI 3.1, scoped Bearer auth, E2EE, and send safety to Restish.
 - `internal/aityprt/` binds the bundled Dodo Container Mirror OpenAPI 3.1 to Restish.
+- `internal/netcuprt/` binds the bundled Netcup SCP REST API v1 OpenAPI 3.1, OAuth2 device-code auth, and write guards to Restish.
 - `internal/cli/` contains JSON helpers used by the `sicli` registry command.
 - `services/` contains service registrations and command-surface metadata.
 
@@ -251,6 +252,53 @@ Set `base_url = "https://docker.aityp.com"` in
 `aityp context current`, or `aityp context use NAME` to manage the selection.
 Use `aityp --context NAME image --search nginx` or `AITYP_CONTEXT` for an override.
 
+## Netcup SCP (`netcup`)
+
+`netcup` wraps the full [Netcup Server Control Panel (SCP) REST API v1](https://www.servercontrolpanel.de/scp-core/api/v1/openapi)
+using its bundled OpenAPI 3.1 specification (86 endpoints across 12 command groups:
+`servers`, `disks`, `firewalls`, `iso`, `images`, `metrics`, `networking`, `snapshots`,
+`tasks`, `users`, `encryption-keys`, and `misc`).
+
+### Authenticate
+
+`netcup auth login` uses the Netcup SCP OAuth2 Device Authorization Flow
+(`https://www.servercontrolpanel.de/realms/scp`, client `scp`, scope `offline_access openid`)
+and saves tokens with automatic access-token refresh.
+
+```sh
+netcup auth login
+netcup auth status
+netcup auth whoami
+netcup auth logout
+```
+
+To import an existing offline refresh token instead of running the device flow:
+
+```sh
+netcup auth login --mode token
+```
+
+Credentials are stored in `$XDG_CONFIG_HOME/sicli/netcup/config.toml` with file mode `0600`.
+Named contexts use `contexts/NAME/config.toml` (`netcup context list`, `netcup context current`,
+`netcup context use NAME`, or `--context NAME` / `NETCUP_CONTEXT`).
+
+### Examples and write safety
+
+```sh
+netcup misc ping
+netcup servers list -o json
+netcup servers get SERVER_ID -o json
+netcup disks list SERVER_ID -o json
+netcup firewalls get SERVER_ID MAC -o json
+netcup iso list SERVER_ID -o json
+netcup tasks list -o json
+```
+
+By default `NETCUP_WRITE_MODE` is `readonly`, which blocks mutating requests (`POST`, `PUT`, `PATCH`, `DELETE`).
+Set `NETCUP_WRITE_MODE=write` for non-destructive mutations (power actions, ISO attach/detach, firewall updates,
+snapshots, rDNS, metadata updates), or `NETCUP_WRITE_MODE=destructive` for destructive operations (`DELETE`,
+disk formatting, image installation, snapshot revert).
+
 ## Build and verify
 
 ```sh
@@ -260,6 +308,7 @@ just test-openpencil
 just test-penpot
 just test-paseo-bridge
 just test-aityp
+just test-netcup
 just test-release
 just build-hast
 ```

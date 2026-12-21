@@ -90,6 +90,7 @@ jobs:
           - penpot
           - paseo-bridge
           - aityp
+          - netcup
         goos:
           - linux
           - darwin

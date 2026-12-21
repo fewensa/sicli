@@ -1,0 +1,23 @@
+id: netcup
+name: Netcup SCP
+status: active
+implementation:
+  type: go-command
+  package: ./cmd/netcup
+  command: netcup
+  transport: embedded-restish-v2.3.0
+  api_description: openapi.json
+  api_description_format: openapi-3.1
+authentication:
+  supported:
+    - oauth2-device
+    - token
+configuration:
+  base_url: https://www.servercontrolpanel.de/scp-core
+  issuer: https://www.servercontrolpanel.de/realms/scp
+  client_id: scp
+  config_path: $XDG_CONFIG_HOME/sicli/netcup/config.toml
+  environment_override: NETCUP_BASE_URL
+safety:
+  write_mode_default: readonly
+  write_mode_env: NETCUP_WRITE_MODE

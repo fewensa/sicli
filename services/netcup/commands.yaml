@@ -1,0 +1,25 @@
+surface:
+  source: openapi.json
+  generation: runtime
+  layout: tags
+  naming: normalized-operation-id
+  coverage: all-documented-scp-v1-operations
+groups:
+  - servers
+  - disks
+  - firewalls
+  - iso
+  - images
+  - metrics
+  - networking
+  - snapshots
+  - tasks
+  - users
+  - encryption-keys
+  - misc
+support_commands:
+  auth: [auth login, auth status, auth whoami, auth logout]
+  context: [context current, context list, context use]
+  cli: [cli]
+output:
+  owner: restish
