@@ -12,12 +12,14 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/fewensa/sicli/internal/contextflow"
 	"github.com/fewensa/sicli/internal/mcp2clirt"
 )
 
 const (
 	endpoint           = "https://cloud.openpencil.dev/mcp"
 	endpointEnvVar     = "OPENPENCIL_MCP_URL"
+	contextEnvVar      = "OPENPENCIL_CONTEXT"
 	endpointConfigFile = "endpoint.json"
 )
 
@@ -32,28 +34,52 @@ type endpointConfig struct {
 }
 
 func main() {
-	if code := run(os.Args[1:]); code != 0 {
+	if code := run(os.Args); code != 0 {
 		os.Exit(code)
 	}
 }
 
-func run(args []string) int {
-	configDir, err := os.UserConfigDir()
+func run(argv []string) int {
+	manager := contextflow.New("openpencil", contextEnvVar)
+	selection, contextFilteredArgv, err := manager.ResolveArgs(argv)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
+	}
+	if handled, err := contextflow.MaybeRun(contextFilteredArgv, manager, selection, os.Stdout, os.Stderr); handled {
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	}
+	if err := manager.Prepare(selection); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	stateDir := selection.ConfigDir
+	if stateDir == "" {
+		configDir, err := os.UserConfigDir()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		stateDir = filepath.Join(configDir, "sicli", "openpencil")
+		if err := ensureStateDir(stateDir); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
 	}
 	cacheDir, err := os.UserCacheDir()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	stateDir := filepath.Join(configDir, "sicli", "openpencil")
-	if err := ensureStateDir(stateDir); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+	var subArgs []string
+	if len(contextFilteredArgv) > 1 {
+		subArgs = contextFilteredArgv[1:]
 	}
-	serverURL, forwardedArgs, err := resolveInvocation(args, stateDir, os.Stdin, os.Stderr, isInteractiveStdin())
+	serverURL, forwardedArgs, err := resolveInvocation(subArgs, stateDir, os.Stdin, os.Stderr, isInteractiveStdin())
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -311,6 +337,7 @@ branding:
   about: |-
     OpenPencil Cloud MCP CLI
 
+    Use '--context NAME' (or 'openpencil context use NAME') to isolate workspaces and servers.
     Run 'openpencil auth login [--endpoint URL]', then 'openpencil tool list --json' to discover tools and their input schemas.
   version: %q
   builtin_commands: [auth, ls, inspect, tool]
