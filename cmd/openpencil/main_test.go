@@ -59,6 +59,77 @@ func TestRuntimeCommandIsolation(t *testing.T) {
 	}
 }
 
+func TestNormalizeEndpoint(t *testing.T) {
+	cases := []struct {
+		in      string
+		want    string
+		wantErr bool
+	}{
+		{in: "", want: endpoint},
+		{in: "pen.example.com", want: "https://pen.example.com/mcp"},
+		{in: "https://pen.example.com", want: "https://pen.example.com/mcp"},
+		{in: "https://pen.example.com/", want: "https://pen.example.com/mcp"},
+		{in: "https://pen.example.com/mcp/", want: "https://pen.example.com/mcp"},
+		{in: "http://127.0.0.1:8787", want: "http://127.0.0.1:8787/mcp"},
+		{in: "http://pen.example.com", wantErr: true},
+		{in: "ftp://pen.example.com", wantErr: true},
+	}
+	for _, tc := range cases {
+		got, err := normalizeEndpoint(tc.in)
+		if tc.wantErr {
+			if err == nil {
+				t.Errorf("normalizeEndpoint(%q) = %q, want error", tc.in, got)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("normalizeEndpoint(%q) unexpected error: %v", tc.in, err)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("normalizeEndpoint(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestResolveInvocationAuthLoginAndPersistence(t *testing.T) {
+	t.Setenv(endpointEnvVar, "")
+	stateDir := filepath.Join(t.TempDir(), "state")
+
+	// Default before login is official endpoint.
+	got, fwd, err := resolveInvocation([]string{"tool", "list"}, stateDir, strings.NewReader(""), &strings.Builder{}, false)
+	if err != nil || got != endpoint || len(fwd) != 2 {
+		t.Fatalf("default resolve = (%q, %v, %v), want %q", got, fwd, err, endpoint)
+	}
+
+	// Interactive login with blank input defaults to official endpoint.
+	var prompt strings.Builder
+	got, fwd, err = resolveInvocation([]string{"auth", "login"}, stateDir, strings.NewReader("\n"), &prompt, true)
+	if err != nil || got != endpoint || !strings.Contains(prompt.String(), endpoint) {
+		t.Fatalf("blank interactive login = (%q, %v, %v, prompt=%q)", got, fwd, err, prompt.String())
+	}
+
+	// Login with --endpoint flag persists custom endpoint and strips the flag.
+	got, fwd, err = resolveInvocation([]string{"auth", "login", "--endpoint", "https://pen.example.com", "--json"}, stateDir, strings.NewReader(""), &strings.Builder{}, false)
+	if err != nil || got != "https://pen.example.com/mcp" || strings.Join(fwd, " ") != "auth login --json" {
+		t.Fatalf("flag login = (%q, %v, %v)", got, fwd, err)
+	}
+	assertPrivateMode(t, filepath.Join(stateDir, endpointConfigFile), 0o600)
+
+	// Subsequent command automatically uses persisted custom endpoint.
+	got, _, err = resolveInvocation([]string{"tool", "list"}, stateDir, strings.NewReader(""), &strings.Builder{}, false)
+	if err != nil || got != "https://pen.example.com/mcp" {
+		t.Fatalf("persisted resolve = (%q, %v), want custom endpoint", got, err)
+	}
+
+	// Environment variable overrides persisted endpoint.
+	t.Setenv(endpointEnvVar, "https://cloud.openpencil.dev")
+	got, _, err = resolveInvocation([]string{"tool", "list"}, stateDir, strings.NewReader(""), &strings.Builder{}, false)
+	if err != nil || got != endpoint {
+		t.Fatalf("env override = (%q, %v), want %q", got, err, endpoint)
+	}
+}
+
 func TestPackagedRuntimeOAuthAndTools(t *testing.T) {
 	runtimePath := os.Getenv("OPENPENCIL_TEST_MCP2CLI")
 	if runtimePath == "" {
