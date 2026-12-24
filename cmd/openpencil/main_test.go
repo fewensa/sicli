@@ -66,13 +66,13 @@ func TestNormalizeEndpoint(t *testing.T) {
 		wantErr bool
 	}{
 		{in: "", want: endpoint},
-		{in: "pen.iprtapp.com", want: "https://pen.iprtapp.com/mcp"},
-		{in: "https://pen.iprtapp.com", want: "https://pen.iprtapp.com/mcp"},
-		{in: "https://pen.iprtapp.com/", want: "https://pen.iprtapp.com/mcp"},
-		{in: "https://pen.iprtapp.com/mcp/", want: "https://pen.iprtapp.com/mcp"},
+		{in: "pen.example.com", want: "https://pen.example.com/mcp"},
+		{in: "https://pen.example.com", want: "https://pen.example.com/mcp"},
+		{in: "https://pen.example.com/", want: "https://pen.example.com/mcp"},
+		{in: "https://pen.example.com/mcp/", want: "https://pen.example.com/mcp"},
 		{in: "http://127.0.0.1:8787", want: "http://127.0.0.1:8787/mcp"},
-		{in: "http://pen.iprtapp.com", wantErr: true},
-		{in: "ftp://pen.iprtapp.com", wantErr: true},
+		{in: "http://pen.example.com", wantErr: true},
+		{in: "ftp://pen.example.com", wantErr: true},
 	}
 	for _, tc := range cases {
 		got, err := normalizeEndpoint(tc.in)
@@ -110,15 +110,15 @@ func TestResolveInvocationAuthLoginAndPersistence(t *testing.T) {
 	}
 
 	// Login with --endpoint flag persists custom endpoint and strips the flag.
-	got, fwd, err = resolveInvocation([]string{"auth", "login", "--endpoint", "https://pen.iprtapp.com", "--json"}, stateDir, strings.NewReader(""), &strings.Builder{}, false)
-	if err != nil || got != "https://pen.iprtapp.com/mcp" || strings.Join(fwd, " ") != "auth login --json" {
+	got, fwd, err = resolveInvocation([]string{"auth", "login", "--endpoint", "https://pen.example.com", "--json"}, stateDir, strings.NewReader(""), &strings.Builder{}, false)
+	if err != nil || got != "https://pen.example.com/mcp" || strings.Join(fwd, " ") != "auth login --json" {
 		t.Fatalf("flag login = (%q, %v, %v)", got, fwd, err)
 	}
 	assertPrivateMode(t, filepath.Join(stateDir, endpointConfigFile), 0o600)
 
 	// Subsequent command automatically uses persisted custom endpoint.
 	got, _, err = resolveInvocation([]string{"tool", "list"}, stateDir, strings.NewReader(""), &strings.Builder{}, false)
-	if err != nil || got != "https://pen.iprtapp.com/mcp" {
+	if err != nil || got != "https://pen.example.com/mcp" {
 		t.Fatalf("persisted resolve = (%q, %v), want custom endpoint", got, err)
 	}
 
