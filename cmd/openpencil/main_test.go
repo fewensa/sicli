@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fewensa/sicli/internal/contextflow"
 )
 
 func TestRuntimeCommandIsolation(t *testing.T) {
@@ -127,6 +129,48 @@ func TestResolveInvocationAuthLoginAndPersistence(t *testing.T) {
 	got, _, err = resolveInvocation([]string{"tool", "list"}, stateDir, strings.NewReader(""), &strings.Builder{}, false)
 	if err != nil || got != endpoint {
 		t.Fatalf("env override = (%q, %v), want %q", got, err, endpoint)
+	}
+}
+
+func TestContextIsolationForEndpoints(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("XDG_CACHE_HOME", t.TempDir())
+	t.Setenv(endpointEnvVar, "")
+	t.Setenv(contextEnvVar, "")
+
+	manager := contextflow.New("openpencil", contextEnvVar)
+	selA, argvA, err := manager.ResolveArgs([]string{"openpencil", "--context", "team-a", "auth", "login", "--endpoint", "https://pen.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if selA.Name != "team-a" {
+		t.Fatalf("context = %q, want team-a", selA.Name)
+	}
+	if err := manager.Prepare(selA); err != nil {
+		t.Fatal(err)
+	}
+	urlA, fwdA, err := resolveInvocation(argvA[1:], selA.ConfigDir, strings.NewReader(""), &strings.Builder{}, false)
+	if err != nil || urlA != "https://pen.example.com/mcp" || strings.Join(fwdA, " ") != "auth login" {
+		t.Fatalf("team-a login = (%q, %v, %v)", urlA, fwdA, err)
+	}
+
+	// Default context remains isolated on the official endpoint.
+	selDef, argvDef, err := manager.ResolveArgs([]string{"openpencil", "tool", "list"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Prepare(selDef); err != nil {
+		t.Fatal(err)
+	}
+	urlDef, _, err := resolveInvocation(argvDef[1:], selDef.ConfigDir, strings.NewReader(""), &strings.Builder{}, false)
+	if err != nil || urlDef != endpoint {
+		t.Fatalf("default context endpoint = (%q, %v), want %q", urlDef, err, endpoint)
+	}
+
+	// Named context retains its own saved endpoint.
+	urlA2, _, err := resolveInvocation([]string{"tool", "list"}, selA.ConfigDir, strings.NewReader(""), &strings.Builder{}, false)
+	if err != nil || urlA2 != "https://pen.example.com/mcp" {
+		t.Fatalf("team-a persisted endpoint = (%q, %v), want custom endpoint", urlA2, err)
 	}
 }
 
