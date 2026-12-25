@@ -31,10 +31,10 @@ func TestReleaseTargetsAndChecksums(t *testing.T) {
 	}
 
 	targets := workflowTargets(t)
-	if len(targets) != 36 {
-		t.Fatalf("release targets = %d, want 36", len(targets))
+	if len(targets) != 42 {
+		t.Fatalf("release targets = %d, want 42", len(targets))
 	}
-	for _, cmd := range []string{"aityp", "netcup"} {
+	for _, cmd := range []string{"sicli", "hast", "openpencil", "penpot", "paseo-bridge", "aityp", "netcup"} {
 		for _, goos := range []string{"linux", "darwin", "windows"} {
 			for _, goarch := range []string{"amd64", "arm64"} {
 				key := target{Command: cmd, GOOS: goos, GOARCH: goarch}
@@ -80,7 +80,7 @@ func TestReleaseTargetsAndChecksums(t *testing.T) {
 		name := fmt.Sprintf("%s_%s_%s_%s%s", key.Command, version, key.GOOS, key.GOARCH, ext)
 		if key.Command == "penpot" {
 			penpotCount++
-			if (key.GOOS != "linux" && key.GOOS != "darwin") || (key.GOARCH != "amd64" && key.GOARCH != "arm64") {
+			if (key.GOOS != "linux" && key.GOOS != "darwin" && key.GOOS != "windows") || (key.GOARCH != "amd64" && key.GOARCH != "arm64") {
 				t.Fatalf("unsupported Penpot release target: %+v", key)
 			}
 			remove = name
@@ -91,8 +91,8 @@ func TestReleaseTargetsAndChecksums(t *testing.T) {
 		}
 		want["./"+name] = fmt.Sprintf("%x", sha256.Sum256(content))
 	}
-	if penpotCount != 4 {
-		t.Fatalf("Penpot targets = %d, want four", penpotCount)
+	if penpotCount != 6 {
+		t.Fatalf("Penpot targets = %d, want six", penpotCount)
 	}
 
 	checksums := []string{"--set", "out_dir", dir, "--set", "version", version, "release-checksums"}

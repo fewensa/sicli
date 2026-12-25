@@ -2,6 +2,7 @@ package hastrt
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/fewensa/sicli/internal/contextflow"
 	"github.com/fewensa/sicli/internal/mcp2clirt"
+	"github.com/fewensa/sicli/internal/mcpnative"
 	"gopkg.in/yaml.v3"
 )
 
@@ -82,8 +84,26 @@ func runMCP(args []string, selection contextflow.Selection, version, commit stri
 	if runtime == "" {
 		runtime, err = mcp2clirt.Path(selection.CacheDir)
 	}
+	redact := func(s string) string { return strings.ReplaceAll(s, session.Credentials.APIKey, "***") }
 	if err != nil {
-		return err
+		code, nativeErr := mcpnative.Run(context.Background(), mcpnative.Config{
+			Endpoint: proxy.Endpoint,
+			Name:     "hast",
+			About:    "Hast AIP MCP CLI",
+			Version:  version + " (" + commit + ")",
+			Output:   output,
+			Redact:   redact,
+		}, filtered, stdout, stderr)
+		if proxyErr := proxy.Err(); proxyErr != nil {
+			return fmt.Errorf("Hast MCP request failed: %s", redact(proxyErr.Error()))
+		}
+		if nativeErr != nil {
+			return fmt.Errorf("Hast MCP command failed: %w", nativeErr)
+		}
+		if code != 0 {
+			return fmt.Errorf("Hast MCP tool returned an error; inspect the response")
+		}
+		return nil
 	}
 	cmd := exec.Command(runtime, append([]string{"--json"}, filtered...)...)
 	cmd.Stdin = os.Stdin
@@ -97,7 +117,6 @@ func runMCP(args []string, selection contextflow.Selection, version, commit stri
 	}
 	cmd.Env = append(env, "MCP2CLI_CONFIG="+configPath, "MCP2CLI_DATA_DIR="+cacheDir, "MCP2CLI_INVOKED_AS=hast", "MCP2CLI_TELEMETRY=off")
 	runErr := cmd.Run()
-	redact := func(s string) string { return strings.ReplaceAll(s, session.Credentials.APIKey, "***") }
 	if diagnostic.Len() > 0 {
 		fmt.Fprint(stderr, redact(diagnostic.String()))
 	}

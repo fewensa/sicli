@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/fewensa/sicli/internal/contextflow"
@@ -86,8 +87,7 @@ func run(argv []string) int {
 	}
 	runtimePath, err := mcp2clirt.Path(filepath.Join(cacheDir, "sicli", "openpencil"))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return 1
+		return runNativeOpenPencil(context.Background(), serverURL, stateDir, forwardedArgs, os.Stdout, os.Stderr)
 	}
 	cmd, cleanup, err := runtimeCommand(context.Background(), runtimePath, serverURL, stateDir, forwardedArgs)
 	if err != nil {
@@ -306,7 +306,7 @@ func ensureStateDir(stateDir string) error {
 	if err != nil {
 		return err
 	}
-	if !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+	if !info.IsDir() || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
 		return fmt.Errorf("OpenPencil state directory must be a private directory (mode 0700): %s", stateDir)
 	}
 	return nil
