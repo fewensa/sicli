@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/fewensa/sicli/internal/authflow"
@@ -59,7 +60,10 @@ func checkPrivate(info os.FileInfo, dir bool) error {
 	if dir {
 		validType, mode = info.IsDir(), 0o700
 	}
-	if !validType || info.Mode().Perm()&^mode != 0 {
+	if !validType {
+		return fmt.Errorf("Penpot %s must have mode %04o or stricter and cannot be a symlink", info.Name(), mode)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&^mode != 0 {
 		return fmt.Errorf("Penpot %s must have mode %04o or stricter and cannot be a symlink", info.Name(), mode)
 	}
 	return nil

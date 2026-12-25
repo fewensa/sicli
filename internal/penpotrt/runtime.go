@@ -138,11 +138,11 @@ func run(ctx context.Context, argv []string, version, commit string, streams aut
 	if err := checkPrivate(info, true); err != nil {
 		return 1, err
 	}
-	runtime, err := mcp2clirt.Path(selection.CacheDir)
+	runtimePath, err := mcp2clirt.Path(selection.CacheDir)
 	if err != nil {
-		return 1, err
+		return runNativeMCP(ctx, base, c.Token, c.AccessToken, args[1:], streams)
 	}
-	return runMCP(ctx, runtime, selection.CacheDir, base, c.Token, c.AccessToken, version+" ("+commit+")", args[1:], streams)
+	return runMCP(ctx, runtimePath, selection.CacheDir, base, c.Token, c.AccessToken, version+" ("+commit+")", args[1:], streams)
 }
 
 func extractBaseURL(argv []string) (string, []string, error) {

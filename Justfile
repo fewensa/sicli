@@ -45,12 +45,19 @@ test-penpot:
     goos="$(go env GOOS)"
     goarch="$(go env GOARCH)"
     OUT_DIR="$scratch" just build-archive penpot "$goos" "$goarch"
-    tar -xzf "$scratch/penpot_{{ version }}_${goos}_${goarch}.tar.gz" -C "$scratch"
+    archive="$scratch/penpot_{{ version }}_${goos}_${goarch}"
+    binary="$scratch/penpot"
+    if [[ "$goos" == "windows" ]]; then
+      unzip -q "$archive.zip" -d "$scratch"
+      binary+=".exe"
+    else
+      tar -xzf "$archive.tar.gz" -C "$scratch"
+    fi
     smoke_env=(env HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache")
-    "${smoke_env[@]}" "$scratch/penpot" --version | grep -F 'penpot {{ version }} ({{ commit }})'
-    "${smoke_env[@]}" "$scratch/penpot" --help | grep -F 'Usage: penpot'
-    "${smoke_env[@]}" "$scratch/penpot" auth status | grep -F 'state: logged_out'
-    PENPOT_TEST_BINARY="$scratch/penpot" go test -count=1 ./internal/penpotrt ./cmd/penpot
+    "${smoke_env[@]}" "$binary" --version | grep -F 'penpot {{ version }} ({{ commit }})'
+    "${smoke_env[@]}" "$binary" --help | grep -F 'Usage: penpot'
+    "${smoke_env[@]}" "$binary" auth status | grep -F 'state: logged_out'
+    PENPOT_TEST_BINARY="$binary" go test -count=1 ./internal/penpotrt ./cmd/penpot
 
 test-aityp:
     #!/usr/bin/env bash
@@ -126,14 +133,20 @@ release-build: _validate-version
     @just build-archive hast linux arm64
     @just build-archive hast darwin amd64
     @just build-archive hast darwin arm64
+    @just build-archive hast windows amd64
+    @just build-archive hast windows arm64
     @just build-archive openpencil linux amd64
     @just build-archive openpencil linux arm64
     @just build-archive openpencil darwin amd64
     @just build-archive openpencil darwin arm64
+    @just build-archive openpencil windows amd64
+    @just build-archive openpencil windows arm64
     @just build-archive penpot linux amd64
     @just build-archive penpot linux arm64
     @just build-archive penpot darwin amd64
     @just build-archive penpot darwin arm64
+    @just build-archive penpot windows amd64
+    @just build-archive penpot windows arm64
     @just build-archive paseo-bridge linux amd64
     @just build-archive paseo-bridge linux arm64
     @just build-archive paseo-bridge darwin amd64
@@ -164,8 +177,8 @@ release-checksums: _validate-version
     set -euo pipefail
     cd "{{ out_dir }}"
     archive_count="$(find . -maxdepth 1 -type f \( -name '*_{{ version }}_*.tar.gz' -o -name '*_{{ version }}_*.zip' \) | wc -l)"
-    if [[ "$archive_count" -ne 36 ]]; then
-      echo "expected 36 release archives, found ${archive_count}" >&2
+    if [[ "$archive_count" -ne 42 ]]; then
+      echo "expected 42 release archives, found ${archive_count}" >&2
       exit 1
     fi
     sha256sum ./*_"{{ version }}"_*.tar.gz ./*_"{{ version }}"_*.zip > checksums.txt
@@ -194,7 +207,7 @@ _build-archive command goos goarch:
 
     stage="$(mktemp -d)"
     echo "building ${archive_base}"
-    if [[ "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" ]]; then
+    if [[ "$goos" != "windows" && ( "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" ) ]]; then
       case "${goos}/${goarch}" in
         linux/amd64) target=x86_64-unknown-linux-musl; expected=a0e53b0685638b0263415fa891d5884f52419b24579dc513fd2db1c11327735e ;;
         linux/arm64) target=aarch64-unknown-linux-musl; expected=0fd984d7398d1d6db8b583d63a33dbdfaab3c928c59848299addfdfd50121b6c ;;

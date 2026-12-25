@@ -98,21 +98,6 @@ jobs:
         goarch:
           - amd64
           - arm64
-        exclude:
-          - command: hast
-            goos: windows
-            goarch: amd64
-          - command: hast
-            goos: windows
-            goarch: arm64
-          - command: openpencil
-            goos: windows
-            goarch: amd64
-          - command: openpencil
-            goos: windows
-            goarch: arm64
-          - command: penpot
-            goos: windows
 
     steps:
       - name: Check out release commit
