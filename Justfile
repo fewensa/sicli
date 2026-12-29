@@ -3,7 +3,6 @@ set shell := ["bash", "-eo", "pipefail", "-c"]
 version := env_var_or_default("VERSION", "0.1.0")
 commit := env_var_or_default("COMMIT", `git rev-parse --short=12 HEAD 2>/dev/null || echo unknown`)
 out_dir := env_var_or_default("OUT_DIR", "dist")
-mcp2cli_version := "0.1.10"
 
 default:
     @just --list
@@ -28,14 +27,19 @@ test-openpencil:
     goos="$(go env GOOS)"
     goarch="$(go env GOARCH)"
     OUT_DIR="$scratch" just build-archive openpencil "$goos" "$goarch"
-    tar -xzf "$scratch/openpencil_{{ version }}_${goos}_${goarch}.tar.gz" -C "$scratch"
+    binary="$scratch/openpencil"
+    archive="$scratch/openpencil_{{ version }}_${goos}_${goarch}"
+    if [[ "$goos" == "windows" ]]; then
+      unzip -q "$archive.zip" -d "$scratch"
+      binary+=".exe"
+    else
+      tar -xzf "$archive.tar.gz" -C "$scratch"
+    fi
     smoke_env=(env HOME="$scratch/home" XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache")
-    "${smoke_env[@]}" "$scratch/openpencil" --version | grep -F 'openpencil {{ version }} ({{ commit }})'
-    "${smoke_env[@]}" "$scratch/openpencil" --help | grep -F 'Usage: openpencil'
-    "${smoke_env[@]}" "$scratch/openpencil" auth status | grep -F 'state: logged_out'
-    runtime="$(find "$scratch" -type f -name 'mcp2cli-*')"
-    test -x "$runtime"
-    OPENPENCIL_TEST_MCP2CLI="$runtime" go test -count=1 ./cmd/openpencil
+    "${smoke_env[@]}" "$binary" --version | grep -F 'openpencil {{ version }} ({{ commit }})'
+    "${smoke_env[@]}" "$binary" --help | grep -F 'Usage: openpencil'
+    "${smoke_env[@]}" "$binary" auth status | grep -F 'state: logged_out'
+    go test -count=1 ./cmd/openpencil ./internal/mcpoauth ./internal/mcpnative
 
 test-penpot:
     #!/usr/bin/env bash
@@ -207,39 +211,9 @@ _build-archive command goos goarch:
 
     stage="$(mktemp -d)"
     echo "building ${archive_base}"
-    if [[ "$goos" != "windows" && ( "$command" == "hast" || "$command" == "openpencil" || "$command" == "penpot" ) ]]; then
-      case "${goos}/${goarch}" in
-        linux/amd64) target=x86_64-unknown-linux-musl; expected=a0e53b0685638b0263415fa891d5884f52419b24579dc513fd2db1c11327735e ;;
-        linux/arm64) target=aarch64-unknown-linux-musl; expected=0fd984d7398d1d6db8b583d63a33dbdfaab3c928c59848299addfdfd50121b6c ;;
-        darwin/amd64) target=x86_64-apple-darwin; expected=57df130f2b09762690bb856364cde61bb93ec512b46a2c0147b0527d7675833c ;;
-        darwin/arm64) target=aarch64-apple-darwin; expected=f292de88842ef767f71b967d13276cd083ca3a70a08af1a9870ee102dca3792d ;;
-        *) echo "mcp2cli {{ mcp2cli_version }} is unavailable for ${goos}/${goarch}" >&2; exit 64 ;;
-      esac
-      runtime_archive="${stage}/mcp2cli.tar.xz"
-      curl --fail --silent --show-error --location \
-        "https://github.com/mcp2cli/source-code/releases/download/v{{ mcp2cli_version }}/mcp2cli-{{ mcp2cli_version }}-${target}.tar.xz" \
-        --output "$runtime_archive"
-      printf '%s  %s\n' "$expected" "$runtime_archive" | sha256sum -c -
-      tar -xJf "$runtime_archive" -C "$stage" --strip-components=1 \
-        "mcp2cli-{{ mcp2cli_version }}-${target}/mcp2cli" \
-        "mcp2cli-{{ mcp2cli_version }}-${target}/LICENSE"
-      runtime_sha="$(sha256sum "${stage}/mcp2cli" | awk '{print $1}')"
-      trap 'rm -f internal/mcp2clirt/runtime.gz' EXIT
-      gzip -n -9 -c "${stage}/mcp2cli" > internal/mcp2clirt/runtime.gz
-      mv "${stage}/LICENSE" "${stage}/MCP2CLI_LICENSE"
-      rm "$runtime_archive"
-      rm "${stage}/mcp2cli"
-      ldflags+=" -X github.com/fewensa/sicli/internal/mcp2clirt.runtimeSHA256=${runtime_sha}"
-      CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-        go build -tags embedded_runtime -trimpath -buildvcs=false -ldflags "$ldflags" \
-        -o "${stage}/${binary}" "./cmd/${command}"
-      rm internal/mcp2clirt/runtime.gz
-      trap - EXIT
-    else
-      CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
-        go build -trimpath -buildvcs=false -ldflags "$ldflags" \
-        -o "${stage}/${binary}" "./cmd/${command}"
-    fi
+    CGO_ENABLED=0 GOOS="$goos" GOARCH="$goarch" \
+      go build -trimpath -buildvcs=false -ldflags "$ldflags" \
+      -o "${stage}/${binary}" "./cmd/${command}"
 
     cp LICENSE THIRD_PARTY_NOTICES.md "$stage/"
     chmod 0755 "${stage}/${binary}"
@@ -252,11 +226,9 @@ _build-archive command goos goarch:
       )
     else
       files=("$binary" LICENSE THIRD_PARTY_NOTICES.md)
-      if [[ -f "$stage/MCP2CLI_LICENSE" ]]; then files+=(MCP2CLI_LICENSE); fi
       tar -C "$stage" -czf "${output_dir}/${archive_base}.tar.gz" "${files[@]}"
     fi
     rm "${stage}/${binary}"
     rm "${stage}/LICENSE"
     rm "${stage}/THIRD_PARTY_NOTICES.md"
-    rm -f "${stage}/MCP2CLI_LICENSE"
     rmdir "$stage"

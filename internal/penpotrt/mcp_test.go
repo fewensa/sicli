@@ -2,7 +2,6 @@ package penpotrt
 
 import (
 	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -17,8 +16,6 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"github.com/fewensa/sicli/internal/authflow"
 )
 
 const mockKey = "fixture+mcp/key=abc&def"
@@ -133,65 +130,6 @@ func TestProxySessionAndStreaming(t *testing.T) {
 	do(http.MethodDelete, endpoint, nil, http.StatusNoContent).Body.Close()
 	if got := seen.Load(); got != 3 {
 		t.Fatalf("upstream requests = %d, want 3", got)
-	}
-}
-
-func TestRuntimeConfigAndOutputRedaction(t *testing.T) {
-	t.Setenv("MCP2CLI_CONFIG", "/other/config")
-	t.Setenv("MCP2CLI_SERVER__ENDPOINT", "https://other.example.test/mcp")
-	t.Setenv("HTTPS_PROXY", "http://other.example.test")
-	pat := "test-pat+" + mockKey + "/suffix"
-	cache := t.TempDir()
-	runtime := filepath.Join(t.TempDir(), "mock-runtime")
-	script := fmt.Sprintf(`#!/bin/sh
-set -eu
-[ -z "${MCP2CLI_SERVER__ENDPOINT:-}${HTTPS_PROXY:-}" ]
-[ "$(stat -c %%a "$MCP2CLI_CONFIG" 2>/dev/null)" = 600 ] || [ "$(stat -f %%Lp "$MCP2CLI_CONFIG")" = 600 ]
-grep -q 'endpoint: "http://127.0.0.1:' "$MCP2CLI_CONFIG"
-grep -q 'transport: streamable_http' "$MCP2CLI_CONFIG"
-grep -q 'protocol_version: auto' "$MCP2CLI_CONFIG"
-if grep -Fq '%s' "$MCP2CLI_CONFIG"; then exit 2; fi
-printf 'result: %%s %%s\n' '%s' '%s'
-printf 'error: %%s %%s %%s\n' '%s' '%s' '%s' >&2
-exit 3
-`, mockKey, mockKey, pat, url.QueryEscape(mockKey), mixedEncoding, url.QueryEscape(pat))
-	if err := os.WriteFile(runtime, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var out, diagnostics bytes.Buffer
-	streams := authflow.IO{Stdout: &out, Stderr: &diagnostics}
-	code, err := runMCP(t.Context(), runtime, cache, "https://design.example.test", mockKey, pat, "test", []string{"ls"}, streams)
-	if code != 3 || err != nil || out.String() != "result: *** ***\n" || diagnostics.String() != "error: *** *** ***\n" {
-		t.Fatal("expected runtime config isolation, preserved exit code and redaction in both output streams")
-	}
-	entries, err := os.ReadDir(cache)
-	if len(entries) != 0 || err != nil {
-		t.Fatal("temporary MCP state was not removed")
-	}
-	_, err = runMCP(t.Context(), filepath.Join(cache, mixedEncoding), cache, "https://design.example.test", mockKey, pat, "test", nil, streams)
-	if err == nil || !strings.Contains(err.Error(), "***") || strings.Contains(err.Error(), mixedEncoding) {
-		t.Fatal("expected a redacted command error")
-	}
-}
-
-func TestRuntimeRedactsEscapedSecretsInMixedStderr(t *testing.T) {
-	const pat = "test-pat+secret/encoded"
-	const key = "test-mcp+secret/encoded"
-	script := `#!/bin/sh
-printf '%s\n' 'warning: extra "' 'context " message {"authorization":"Token \u0074est-pat+secret\/encoded","url":"https://loopback.example.test/mcp/stream?userToken=\u0074est-mcp%2bsecret%2fencoded"}' >&2
-`
-	runtime := filepath.Join(t.TempDir(), "mock-runtime")
-	if err := os.WriteFile(runtime, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	var diagnostics bytes.Buffer
-	streams := authflow.IO{Stdout: io.Discard, Stderr: &diagnostics}
-	code, err := runMCP(t.Context(), runtime, t.TempDir(), "https://design.example.test", key, pat, "test", nil, streams)
-	const want = `warning: extra "
-context " message {"authorization":"Token ***","url":"https://loopback.example.test/mcp/stream?userToken=***"}
-`
-	if code != 0 || err != nil || diagnostics.String() != want {
-		t.Fatal("mixed stderr did not redact both escaped credentials")
 	}
 }
 

@@ -2,10 +2,10 @@ id: hast
 name: Hast AIP
 status: active
 implementation:
-  type: mcp2cli-command
+  type: go-mcp-command
   package: ./cmd/hast
   command: hast
-  runtime: mcp2cli@0.1.10
+  runtime: github.com/modelcontextprotocol/go-sdk@v1.9.1
 authentication:
   supported: [public-api-key]
   header: Authorization
@@ -22,4 +22,4 @@ notes:
   - Existing auth configuration and contexts remain valid.
   - MCP tools, resources and prompts reflect the selected key's Profile and scopes.
   - The authenticated local bridge guards all tool calls, with no automatic write replay.
-  - Runtime artifacts support Linux and macOS amd64/arm64.
+  - Runtime artifacts support Linux, macOS, and Windows amd64/arm64.

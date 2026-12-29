@@ -103,7 +103,7 @@ func TestNativeMCPCommands(t *testing.T) {
 
 	run := func(args ...string) (int, string, string, error) {
 		var stdout, stderr bytes.Buffer
-		code, err := runNativeMCP(context.Background(), srv.URL, token, "secret-access-token", args, authflow.IO{
+		code, err := runMCP(context.Background(), srv.URL, token, "secret-access-token", "test", args, authflow.IO{
 			Stdout: &stdout,
 			Stderr: &stderr,
 		})

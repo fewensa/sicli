@@ -2,8 +2,10 @@
 
 `sicli` is a Go monorepo for service CLIs.
 
-MCP services use the pinned [mcp2cli](https://github.com/mcp2cli/source-code) runtime
-shipped in their release archive. Users install one command per service.
+Hast, OpenPencil and Penpot use the official [Go MCP SDK](https://github.com/modelcontextprotocol/go-sdk)
+on Linux, macOS and Windows. Each archive contains one standalone command.
+Use `--json` or `--ndjson` before or after a command, for example `ping --json`,
+`ls --resources --prompts --ndjson` or `tool call TOOL --arg limit=3 --json`.
 
 ## Structure
 
@@ -40,11 +42,13 @@ Credentials remain at `$XDG_CONFIG_HOME/sicli/hast/config.toml`, mode `0600`.
 ## OpenPencil Cloud (`openpencil`)
 
 `openpencil` connects to `https://cloud.openpencil.dev/mcp` over Streamable HTTP.
-It is available as a standalone Linux or macOS binary for amd64 and arm64.
+Use `--endpoint` or `OPENPENCIL_MCP_URL` to override the saved URL. Select a
+separate login with `--context` or `OPENPENCIL_CONTEXT`.
 
 ### Install
 
-Download and verify the release archive, then install the binary to
+On Windows, verify the amd64 or arm64 ZIP and extract `openpencil.exe` to a directory on `PATH`.
+On Linux or macOS, download and verify the release archive, then install the binary to
 `~/.local/bin`. Add that directory to your `PATH` if needed.
 
 ```sh
@@ -54,7 +58,7 @@ Download and verify the release archive, then install the binary to
   case "$(uname -s)" in
     Linux) os=linux ;;
     Darwin) os=darwin ;;
-    *) echo "OpenPencil archives are available for Linux and macOS" >&2; exit 1 ;;
+    *) echo "This install script requires Linux or macOS" >&2; exit 1 ;;
   esac
   case "$(uname -m)" in
     x86_64) arch=amd64 ;;
@@ -81,10 +85,10 @@ Download and verify the release archive, then install the binary to
 
 `openpencil auth login` opens OpenPencil in a browser and completes OAuth with
 PKCE through a loopback callback. Run it on the machine where the browser can
-reach that callback. The runtime requests the scopes advertised by OpenPencil,
-which include document read and write access. Sign in again when the access
-token expires. See the [protected resource metadata](https://cloud.openpencil.dev/.well-known/oauth-protected-resource/mcp)
-and [authorization server metadata](https://cloud.openpencil.dev/.well-known/oauth-authorization-server/api/auth).
+reach that callback. The CLI requests `offline_access` when advertised and uses
+the refresh token before expiry or once after a 401. Run `openpencil auth login`
+again if refresh fails or you have only the old `tokens.json`. Each context
+stores credentials in `oauth_token.json` and serializes refresh across processes.
 
 ```sh
 openpencil --help
@@ -99,11 +103,11 @@ openpencil auth logout
 
 `tool list --json` fetches the tools available to your account, including their
 input schemas. Use a tool name from that output and put the arguments required
-by its schema in `args.json`. Run `tool list` again to refresh the cached
-command list after changing accounts.
+by its schema in `args.json`. Alternatively, pass `--args-json` or repeat `--arg key=value`.
 
 For automation with an existing OpenPencil OAuth access token, pipe it from
-your secret store to `openpencil auth login --non-interactive`. The runtime
+your secret store to `openpencil auth login --non-interactive`. A manually
+provided token cannot refresh automatically. The CLI
 stores the token with mode `0600` under `sicli/openpencil` in your user config
 directory (`${XDG_CONFIG_HOME:-$HOME/.config}` on Linux or
 `~/Library/Application Support` on macOS). `auth logout` clears the local token.

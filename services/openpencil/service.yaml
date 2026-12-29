@@ -2,10 +2,10 @@ id: openpencil
 name: OpenPencil Cloud
 status: active
 implementation:
-  type: mcp2cli-command
+  type: go-mcp-command
   package: ./cmd/openpencil
   command: openpencil
-  runtime: mcp2cli@0.1.10
+  runtime: github.com/modelcontextprotocol/go-sdk@v1.9.1
 authentication:
   supported: [oauth-authorization-code-pkce, bearer-token]
   header: Authorization
@@ -16,4 +16,4 @@ surface:
   transport: streamable_http
   generation: runtime-mcp-discovery
 notes:
-  - Runtime archives support Linux and macOS amd64/arm64.
+  - Runtime archives support Linux, macOS, and Windows amd64/arm64.
