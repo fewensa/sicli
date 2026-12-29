@@ -180,7 +180,7 @@ func TestSDKOAuthAndTools(t *testing.T) {
 	run("state: logged_in", "auth", "status")
 	assertPrivateMode(t, filepath.Join(stateDir, "oauth_token.json"), 0600)
 	token, err := client.Load()
-	if err != nil || token.Resource != server.URL+"/resource" || token.ClientID != "test-client" || token.RefreshToken != "refresh-value" || token.TokenEndpoint != server.URL+"/api/auth/token" || token.ExpiresAt.IsZero() {
+	if err != nil || token.Resource != server.URL+"/mcp" || token.ClientID != "test-client" || token.RefreshToken != "refresh-value" || token.TokenEndpoint != server.URL+"/api/auth/token" || token.ExpiresAt.IsZero() {
 		t.Fatal("login did not persist refresh metadata", err)
 	}
 	run("\"inputSchema\"", "tool", "list", "--json")
@@ -223,7 +223,7 @@ func (m *openPencilMock) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	m.requests.Add(1)
 	w.Header().Set("Content-Type", "application/json")
 	origin := "http://" + r.Host
-	issuer, resource := origin+"/api/auth", origin+"/resource"
+	issuer, resource := origin+"/api/auth", origin+"/mcp"
 	switch r.URL.Path {
 	case "/.well-known/oauth-protected-resource/mcp":
 		fmt.Fprintf(w, `{"resource":%q,"authorization_servers":[%q],"scopes_supported":["documents:read"]}`, resource, issuer)

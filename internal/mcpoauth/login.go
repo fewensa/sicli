@@ -176,9 +176,9 @@ func discoverOAuthMetadata(ctx context.Context, client *http.Client, serverURL s
 	origin := endpoint.Scheme + "://" + endpoint.Host
 	root := origin + "/.well-known/oauth-protected-resource"
 	var resource oauthProtectedResource
-	for _, candidate := range slices.Compact([]string{root + strings.TrimSuffix(endpoint.EscapedPath(), "/"), root}) {
+	for _, path := range slices.Compact([]string{strings.TrimSuffix(endpoint.EscapedPath(), "/"), ""}) {
 		var found oauthProtectedResource
-		if fetchJSON(ctx, client, candidate, &found) == nil && (found.Resource != "" || len(found.AuthorizationServers) > 0) {
+		if fetchJSON(ctx, client, root+path, &found) == nil && found.Resource == origin+path {
 			resource = found
 			break
 		}
@@ -203,7 +203,7 @@ func discoverOAuthMetadata(ctx context.Context, client *http.Client, serverURL s
 		}
 		for _, candidate := range slices.Compact(candidates) {
 			var meta oauthAuthServerMetadata
-			if fetchJSON(ctx, client, candidate, &meta) != nil || (meta.Issuer != "" && meta.Issuer != issuer) {
+			if fetchJSON(ctx, client, candidate, &meta) != nil || meta.Issuer != issuer {
 				continue
 			}
 			if !validURL(meta.AuthorizationEndpoint) || !validURL(meta.TokenEndpoint) || !validURL(meta.RegistrationEndpoint) {

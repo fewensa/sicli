@@ -152,27 +152,42 @@ func TestLoginRequired(t *testing.T) {
 }
 
 func TestMetadataFallback(t *testing.T) {
-	var count atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		origin := "http://" + req.Host
-		switch req.URL.Path {
-		case "/.well-known/oauth-protected-resource/path/mcp":
-			count.Add(1)
-			http.NotFound(w, req)
-		case "/.well-known/oauth-protected-resource":
-			if count.Load() != 1 {
-				t.Error("expected path first")
+	for _, invalid := range []string{"missing", "mismatch", "not-found"} {
+		t.Run(invalid, func(t *testing.T) {
+			var count atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				origin := "http://" + req.Host
+				switch req.URL.Path {
+				case "/.well-known/oauth-protected-resource/path/mcp":
+					count.Add(1)
+					switch invalid {
+					case "missing":
+						fmt.Fprintf(w, `{"authorization_servers":[%q]}`, origin+"/wrong")
+					case "mismatch":
+						fmt.Fprintf(w, `{"resource":%q,"authorization_servers":[%q]}`, origin+"/other", origin+"/wrong")
+					default:
+						http.NotFound(w, req)
+					}
+				case "/.well-known/oauth-protected-resource":
+					if count.Load() != 1 {
+						t.Error("expected path first")
+					}
+					fmt.Fprintf(w, `{"resource":%q,"authorization_servers":[%q]}`, origin, origin+"/issuer")
+				case "/.well-known/oauth-authorization-server/issuer":
+					fmt.Fprintf(w, `{"authorization_endpoint":%q,"token_endpoint":%q,"registration_endpoint":%q}`, origin+"/wrong", origin+"/wrong", origin+"/wrong")
+				case "/.well-known/openid-configuration/issuer":
+					fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"registration_endpoint":%q}`, origin+"/other", origin+"/wrong", origin+"/wrong", origin+"/wrong")
+				case "/issuer/.well-known/openid-configuration":
+					fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"registration_endpoint":%q}`, origin+"/issuer", origin+"/authorize", origin+"/token", origin+"/register")
+				default:
+					http.NotFound(w, req)
+				}
+			}))
+			defer server.Close()
+			meta, _, err := discoverOAuthMetadata(t.Context(), server.Client(), server.URL+"/path/mcp")
+			if err != nil || meta.Resource != server.URL || meta.Issuer != server.URL+"/issuer" || meta.TokenEndpoint != server.URL+"/token" {
+				t.Fatal("metadata discovery failed", err)
 			}
-			fmt.Fprintf(w, `{"resource":%q,"authorization_servers":[%q]}`, origin+"/api", origin+"/issuer")
-		case "/issuer/.well-known/openid-configuration":
-			fmt.Fprintf(w, `{"issuer":%q,"authorization_endpoint":%q,"token_endpoint":%q,"registration_endpoint":%q}`, origin+"/issuer", origin+"/authorize", origin+"/token", origin+"/register")
-		default:
-			http.NotFound(w, req)
-		}
-	}))
-	defer server.Close()
-	meta, _, err := discoverOAuthMetadata(t.Context(), server.Client(), server.URL+"/path/mcp")
-	if err != nil || meta.Resource != server.URL+"/api" {
-		t.Fatal("metadata discovery failed", err)
+		})
 	}
 }

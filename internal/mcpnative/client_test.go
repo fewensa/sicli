@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -72,8 +74,15 @@ func TestRunCommands(t *testing.T) {
 				Name      string         `json:"name"`
 				Arguments map[string]any `json:"arguments"`
 			}
-			_ = json.Unmarshal(req.Params, &p)
-			if p.Name == "example" && (p.Arguments["limit"] != float64(3) || p.Arguments["name"] != "test=value" || p.Arguments["enabled"] != true) {
+			decoder := json.NewDecoder(bytes.NewReader(req.Params))
+			decoder.UseNumber()
+			if err := decoder.Decode(&p); err != nil {
+				t.Error(err)
+			}
+			if p.Name == "lookup" && p.Arguments["id"] != json.Number("9007199254740993") {
+				t.Errorf("integer changed: %v", p.Arguments)
+			}
+			if p.Name == "example" && (p.Arguments["limit"] != json.Number("3") || p.Arguments["name"] != "test=value" || p.Arguments["enabled"] != true) {
 				t.Errorf("unexpected arguments %v", p.Arguments)
 			}
 			w.Header().Set("Content-Type", "application/json")
@@ -86,6 +95,11 @@ func TestRunCommands(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	const payload = `{"id":9007199254740993}`
+	file := filepath.Join(t.TempDir(), "args.json")
+	if err := os.WriteFile(file, []byte(payload), 0600); err != nil {
+		t.Fatal(err)
+	}
 
 	cfg := Config{Endpoint: srv.URL, BearerToken: "test-token", Name: "demo", Version: "1.0.0"}
 	cfg.Redact = func(text string) string { return strings.ReplaceAll(text, "test-token", "***") }
@@ -94,6 +108,9 @@ func TestRunCommands(t *testing.T) {
 		want string
 	}{
 		{[]string{"ping"}, "ok"},
+		{[]string{"tool", "call", "lookup", "--arg", "id=9007199254740993"}, "ok lookup"},
+		{[]string{"tool", "call", "lookup", "--args-json", payload}, "ok lookup"},
+		{[]string{"tool", "call", "lookup", "--args-file", file}, "ok lookup"},
 		{[]string{"ping", "--json"}, `"ok": true`},
 		{[]string{"--ndjson", "ping"}, `{"ok":true}`},
 		{[]string{"ls", "--json"}, `"get_models"`},

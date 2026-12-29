@@ -235,8 +235,8 @@ func dispatch(ctx context.Context, session *mcp.ClientSession, cfg Config, args 
 }
 
 func call(ctx context.Context, session *mcp.ClientSession, cfg Config, name string, args []string, stdout, stderr io.Writer) (int, error) {
-	arguments := map[string]any{}
-	overrides := map[string]any{}
+	arguments := map[string]json.RawMessage{}
+	overrides := map[string]json.RawMessage{}
 	hasBase := false
 	for len(args) > 0 {
 		flag, value, inline := strings.Cut(args[0], "=")
@@ -253,9 +253,9 @@ func call(ctx context.Context, session *mcp.ClientSession, cfg Config, name stri
 			if !ok || key == "" {
 				return 1, errors.New("--arg requires key=value")
 			}
-			var parsed any
-			if json.Unmarshal([]byte(raw), &parsed) != nil {
-				parsed = raw
+			parsed := json.RawMessage(raw)
+			if !json.Valid(parsed) {
+				parsed, _ = json.Marshal(raw)
 			}
 			overrides[key] = parsed
 		case "--args-json", "--args-file":
@@ -284,7 +284,7 @@ func call(ctx context.Context, session *mcp.ClientSession, cfg Config, name stri
 	return executeToolCall(ctx, session, cfg, name, arguments, stdout, stderr)
 }
 
-func executeToolCall(ctx context.Context, client *mcp.ClientSession, cfg Config, toolName string, arguments map[string]any, stdout, stderr io.Writer) (int, error) {
+func executeToolCall(ctx context.Context, client *mcp.ClientSession, cfg Config, toolName string, arguments any, stdout, stderr io.Writer) (int, error) {
 	result, err := client.CallTool(ctx, &mcp.CallToolParams{Name: toolName, Arguments: arguments})
 	if err != nil {
 		return 1, err
@@ -427,11 +427,10 @@ func coerceSchemaValue(propType, raw string) (any, error) {
 	case "number":
 		return strconv.ParseFloat(raw, 64)
 	case "object", "array":
-		var v any
-		if err := json.Unmarshal([]byte(raw), &v); err != nil {
-			return nil, err
+		if !json.Valid([]byte(raw)) {
+			return nil, errors.New("invalid JSON")
 		}
-		return v, nil
+		return json.RawMessage(raw), nil
 	default:
 		return raw, nil
 	}
