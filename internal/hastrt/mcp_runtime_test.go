@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func TestMCPArgumentsAndErrorOutput(t *testing.T) {
+func TestMCPArguments(t *testing.T) {
 	for _, flag := range []string{"--url=https://other.test/mcp", "--stdio", "--config", "--profile=other"} {
 		if _, _, err := mcpArguments([]string{"hast", flag}); err == nil {
 			t.Fatalf("override accepted: %s", flag)
@@ -29,24 +29,14 @@ func TestMCPArgumentsAndErrorOutput(t *testing.T) {
 	if !mcpResultFailed(raw) {
 		t.Fatal("tool error treated as success")
 	}
-	var output bytes.Buffer
-	if err := renderMCPOutput(&output, raw, "ndjson"); err != nil {
-		t.Fatal(err)
-	}
-	if strings.Count(output.String(), "\n") != 1 || !json.Valid(bytes.TrimSpace(output.Bytes())) {
-		t.Fatal("invalid ndjson")
-	}
-	output.Reset()
-	if err := renderMCPOutput(&output, []byte(`{"data":{"help":"Command help\n"}}`), "human"); err != nil {
-		t.Fatal(err)
-	}
-	if output.String() != "Command help\n" {
-		t.Fatal("help was not rendered")
-	}
 }
 
 func TestMCPRuntimeVersionWithoutCredentials(t *testing.T) {
 	var output bytes.Buffer
+	if err := runMCP([]string{"hast", "--help"}, ContextManager().DefaultSelection(), "test", "test", &output, &output); err != nil || !strings.Contains(output.String(), "Usage: hast") {
+		t.Fatal("help requires credentials", err)
+	}
+	output.Reset()
 	if err := runMCP([]string{"hast", "--version"}, ContextManager().DefaultSelection(), "0.10.0", "abc", &output, &output); err != nil {
 		t.Fatal(err)
 	}
@@ -57,11 +47,6 @@ func TestMCPRuntimeVersionWithoutCredentials(t *testing.T) {
 
 // The pinned release runtime is opt-in; regular CI tests the proxy independently.
 func TestNativeMCPRuntime(t *testing.T) {
-	runtime := os.Getenv("HAST_TEST_MCP2CLI")
-	if runtime == "" {
-		t.Skip("set HAST_TEST_MCP2CLI to the pinned runtime")
-	}
-	t.Setenv("HAST_MCP2CLI", runtime)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	t.Setenv("XDG_CACHE_HOME", t.TempDir())
 	t.Setenv("HAST_API_KEY", "test-hast-mcp-key")
@@ -173,28 +158,5 @@ func TestNativeMCPRuntime(t *testing.T) {
 	}
 	if writes.Load() != 2 {
 		t.Fatal("delete missing/replayed")
-	}
-}
-
-func TestMCPRuntimeKeepsCredentialsOutOfChildEnvironment(t *testing.T) {
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	t.Setenv("XDG_CACHE_HOME", t.TempDir())
-	t.Setenv("HAST_API_KEY", "private-test-key")
-	t.Setenv("hast_api_key", "alternate-private-key")
-	t.Setenv("HAST_BASE_URL", "http://127.0.0.1:12345")
-	t.Setenv("HAST_WRITE_MODE", "readonly")
-	t.Setenv("MCP2CLI_SERVER__ENDPOINT", "https://wrong.test/mcp")
-	script := filepath.Join(t.TempDir(), "runtime")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\nif [ -n \"$HAST_API_KEY\" ] || [ -n \"$hast_api_key\" ] || [ -n \"$MCP2CLI_SERVER__ENDPOINT\" ]; then exit 7; fi\nprintf '%s\\n' '{\"data\":{\"result\":{\"structuredContent\":{\"status\":200,\"body\":{}}}}}'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("HAST_MCP2CLI", script)
-	selection := ContextManager().DefaultSelection()
-	if err := ContextManager().Prepare(selection); err != nil {
-		t.Fatal(err)
-	}
-	var output bytes.Buffer
-	if err := runMCP([]string{"hast", "get_models"}, selection, "test", "test", &output, &output); err != nil {
-		t.Fatal(err)
 	}
 }

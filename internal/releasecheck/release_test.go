@@ -44,6 +44,12 @@ func TestReleaseTargetsAndChecksums(t *testing.T) {
 			}
 		}
 	}
+	for _, command := range []string{"openpencil", "hast", "penpot"} {
+		build, err := runJust("--dry-run", "_build-archive", command, "linux", "amd64")
+		if err != nil || !strings.Contains(build, "CGO_ENABLED=0") || strings.Contains(build, "embedded_runtime") || strings.Contains(build, "curl ") {
+			t.Fatalf("expected standalone Go build for %s: %v\n%s", command, err, build)
+		}
+	}
 	plan, err := runJust("--dry-run", "release-build")
 	if err != nil {
 		t.Fatalf("release build plan: %v\n%s", err, plan)

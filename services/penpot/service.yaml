@@ -2,10 +2,10 @@ id: penpot
 name: Penpot
 status: active
 implementation:
-  type: mcp2cli-command
+  type: go-mcp-command
   package: ./cmd/penpot
   command: penpot
-  runtime: mcp2cli@0.1.10
+  runtime: github.com/modelcontextprotocol/go-sdk@v1.9.1
 authentication:
   supported: [password, token, mcp-key]
   default_base_url: https://design.penpot.app
@@ -23,4 +23,4 @@ notes:
   - Password and personal access token login also configure the MCP key.
   - The local MCP proxy sends the key to the selected Penpot instance.
   - The headless canvas bridge uses Chromium over DevTools without Node.
-  - Runtime archives support Linux and macOS amd64/arm64.
+  - Runtime archives support Linux, macOS, and Windows amd64/arm64.

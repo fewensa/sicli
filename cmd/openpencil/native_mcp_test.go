@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/fewensa/sicli/internal/mcpoauth"
 )
 
 func TestNativeOpenPencilAuthStatusAndMCP(t *testing.T) {
@@ -60,7 +62,8 @@ func TestNativeOpenPencilAuthStatusAndMCP(t *testing.T) {
 		t.Fatalf("logged_out status failed: code=%d out=%q err=%q", code, out.String(), errBuf.String())
 	}
 
-	if err := saveNativeToken(stateDir, nativeOAuthToken{
+	client := &mcpoauth.Client{StateDir: stateDir, Endpoint: serverURL}
+	if err := client.Save(mcpoauth.Token{
 		Endpoint:    serverURL,
 		AccessToken: "tok-123",
 		ExpiresAt:   time.Now().UTC().Add(time.Hour),

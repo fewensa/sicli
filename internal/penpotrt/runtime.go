@@ -11,7 +11,6 @@ import (
 
 	"github.com/fewensa/sicli/internal/authflow"
 	"github.com/fewensa/sicli/internal/contextflow"
-	"github.com/fewensa/sicli/internal/mcp2clirt"
 )
 
 const help = `Penpot CLI
@@ -25,15 +24,16 @@ Commands:
   project list|create|rename|delete Manage projects via the Penpot API
   file list|get|create|rename|delete|url Manage files via the Penpot API
   bridge start|status|stop         Manage a local headless canvas
-  ls                               List available MCP tools
+  ls [--tools --resources --prompts]  List available items
+  ping                             Check server connectivity
+  --json | --ndjson                Select output format
   inspect TOOL                     Inspect a tool's input schema
   TOOL [OPTIONS]                   Call a tool directly
   tool list --json                 List tools and their input schemas as JSON
-  tool call TOOL --args-json JSON  Call a tool with JSON input (or use --args-file)
+  tool call TOOL --args-json JSON  Call a tool with JSON input (or --args-file, --arg key=value)
   --version                        Print the version
 `
 
-// Run handles local commands and delegates tool commands to the pinned runtime.
 func Run(ctx context.Context, argv []string, version, commit string, streams authflow.IO) int {
 	streams = streams.Normalize()
 	code, err := run(ctx, argv, version, commit, streams)
@@ -138,11 +138,7 @@ func run(ctx context.Context, argv []string, version, commit string, streams aut
 	if err := checkPrivate(info, true); err != nil {
 		return 1, err
 	}
-	runtimePath, err := mcp2clirt.Path(selection.CacheDir)
-	if err != nil {
-		return runNativeMCP(ctx, base, c.Token, c.AccessToken, args[1:], streams)
-	}
-	return runMCP(ctx, runtimePath, selection.CacheDir, base, c.Token, c.AccessToken, version+" ("+commit+")", args[1:], streams)
+	return runMCP(ctx, base, c.Token, c.AccessToken, version+" ("+commit+")", args[1:], streams)
 }
 
 func extractBaseURL(argv []string) (string, []string, error) {
